@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vaclovas2020/matrix/internal/remotefs"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
@@ -193,6 +194,270 @@ func TestBranches(t *testing.T) {
 			if err := s.CreateBranch(id, work, name); err == nil {
 				t.Fatalf("created branch %q", name)
 			}
+		}
+	})
+}
+
+func TestLog(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		git(t, dir, "init", "-q")
+		if got, err := s.Log(id, dir, 10); err != nil || len(got) != 0 {
+			t.Fatalf("before the first commit: %v %v", got, err)
+		}
+		commitFile(t, dir, "a", "1")
+		writeFile(t, filepath.Join(dir, "b"), "2")
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-q", "-m", "Second, with a body\n\nIt has\x1e odd\tcharacters.\n")
+		git(t, dir, "tag", "v1")
+		commitFile(t, dir, "c", "3")
+
+		got, err := s.Log(id, dir, 10)
+		must(t, err)
+		if len(got) != 3 {
+			t.Fatalf("got %d commits: %+v", len(got), got)
+		}
+		top, second := got[0], got[1]
+		if top.Subject != "c" || !slices.Equal(top.Refs, []string{"HEAD -> main"}) || top.Author != "Test" ||
+			top.Email != "test@example.com" || len(top.Hash) != 40 || !strings.HasPrefix(top.Hash, top.ShortHash) ||
+			time.Since(time.Unix(top.Time, 0)) > time.Hour {
+			t.Fatalf("newest: %+v", top)
+		}
+		if second.Subject != "Second, with a body" || second.Body != "It has\x1e odd\tcharacters." ||
+			!slices.Equal(second.Refs, []string{"tag: v1"}) {
+			t.Fatalf("second: %+v", second)
+		}
+
+		page, err := s.Log(id, dir, 2)
+		must(t, err)
+		if len(page) != 2 || page[1].Subject != "Second, with a body" {
+			t.Fatalf("limited to 2: %+v", page)
+		}
+		if _, err := s.Log(id, dir, 0); err == nil {
+			t.Fatal("accepted no limit")
+		}
+	})
+}
+
+func TestCommitFiles(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		git(t, dir, "init", "-q")
+		writeFile(t, filepath.Join(dir, "keep.txt"), "one\ntwo\nthree\nfour\nfive\n")
+		writeFile(t, filepath.Join(dir, "gone.txt"), "x\n")
+		writeFile(t, filepath.Join(dir, "old name.txt"), "a\nb\nc\nd\ne\nf\n")
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-q", "-m", "first")
+		first := git(t, dir, "rev-parse", "HEAD")
+
+		writeFile(t, filepath.Join(dir, "keep.txt"), "one\nTWO\nthree\nfour\nfive\nsix\n")
+		must(t, os.Remove(filepath.Join(dir, "gone.txt")))
+		git(t, dir, "mv", "old name.txt", "new name.txt")
+		writeFile(t, filepath.Join(dir, "bin"), "\x00\x01")
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-q", "-m", "second")
+		second := git(t, dir, "rev-parse", "--short", "HEAD")
+
+		files := func(hash string) []CommitFile {
+			t.Helper()
+			f, err := s.CommitFiles(id, dir, hash)
+			must(t, err)
+			return f
+		}
+		want := []CommitFile{
+			{Path: "gone.txt", Status: "A", Added: 1},
+			{Path: "keep.txt", Status: "A", Added: 5},
+			{Path: "old name.txt", Status: "A", Added: 6},
+		}
+		if got := files(first); !slices.Equal(got, want) {
+			t.Fatalf("first commit:\n got %+v\nwant %+v", got, want)
+		}
+		want = []CommitFile{
+			{Path: "bin", Status: "A", Added: -1, Deleted: -1},
+			{Path: "gone.txt", Status: "D", Deleted: 1},
+			{Path: "keep.txt", Status: "M", Added: 2, Deleted: 1},
+			{Path: "new name.txt", OrigPath: "old name.txt", Status: "R"},
+		}
+		if got := files(second); !slices.Equal(got, want) {
+			t.Fatalf("second commit:\n got %+v\nwant %+v", got, want)
+		}
+
+		// A merge shows what it brought in.
+		git(t, dir, "checkout", "-q", "-b", "side", first)
+		commitFile(t, dir, "side.txt", "s\n")
+		git(t, dir, "checkout", "-q", "main")
+		git(t, dir, "merge", "-q", "--no-edit", "side")
+		if got, want := files(git(t, dir, "rev-parse", "HEAD")), []CommitFile{{Path: "side.txt", Status: "A", Added: 1}}; !slices.Equal(got, want) {
+			t.Fatalf("merge: got %+v", got)
+		}
+
+		for _, bad := range []string{"--all", "HEAD", "abc", "zzzzzzz"} {
+			if _, err := s.CommitFiles(id, dir, bad); err == nil {
+				t.Fatalf("accepted %q", bad)
+			}
+		}
+
+		diff := func(hash string, f CommitFile) FileDiff {
+			t.Helper()
+			d, err := s.CommitDiff(id, dir, hash, f)
+			must(t, err)
+			return d
+		}
+		for _, c := range []struct {
+			hash string
+			file CommitFile
+			want FileDiff
+		}{
+			{first, CommitFile{Path: "keep.txt", Status: "A"}, FileDiff{Modified: "one\ntwo\nthree\nfour\nfive\n"}},
+			{second, CommitFile{Path: "keep.txt", Status: "M"}, FileDiff{
+				Original: "one\ntwo\nthree\nfour\nfive\n", Modified: "one\nTWO\nthree\nfour\nfive\nsix\n",
+			}},
+			{second, CommitFile{Path: "gone.txt", Status: "D"}, FileDiff{Original: "x\n"}},
+			{second, CommitFile{Path: "new name.txt", OrigPath: "old name.txt", Status: "R"}, FileDiff{
+				Original: "a\nb\nc\nd\ne\nf\n", Modified: "a\nb\nc\nd\ne\nf\n",
+			}},
+			{second, CommitFile{Path: "bin", Status: "A"}, FileDiff{Binary: true}},
+		} {
+			if got := diff(c.hash, c.file); got != c.want {
+				t.Errorf("%s in %.7s:\n got %+v\nwant %+v", c.file.Path, c.hash, got, c.want)
+			}
+		}
+		writeFile(t, filepath.Join(dir, "big"), strings.Repeat("x\n", maxDiffSize/2+1))
+		git(t, dir, "add", "big")
+		git(t, dir, "commit", "-q", "-m", "big")
+		if got := diff(git(t, dir, "rev-parse", "HEAD"), CommitFile{Path: "big", Status: "A"}); !got.TooLarge || got.Modified != "" {
+			t.Fatalf("large file: binary=%v tooLarge=%v, %d bytes", got.Binary, got.TooLarge, len(got.Modified))
+		}
+		if _, err := s.CommitDiff(id, dir, second, CommitFile{Path: "missing", Status: "M"}); err == nil {
+			t.Fatal("read a file the commit doesn't have")
+		}
+		if _, err := s.CommitDiff(id, dir, "HEAD", CommitFile{Path: "keep.txt", Status: "M"}); err == nil {
+			t.Fatal("accepted a ref instead of a hash")
+		}
+	})
+}
+
+func TestChangeDiff(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		git(t, dir, "init", "-q")
+		diff := func(path string, staged bool) FileDiff {
+			t.Helper()
+			st := status(t, s, id, dir)
+			for _, f := range st.Files {
+				if f.Path == path && (staged && f.Index != "" || !staged && f.Worktree != "") {
+					d, err := s.ChangeDiff(id, st.Root, f, staged)
+					must(t, err)
+					return d
+				}
+			}
+			t.Fatalf("%s is not listed as staged=%v: %+v", path, staged, st.Files)
+			return FileDiff{}
+		}
+		expect := func(path string, staged bool, want FileDiff) {
+			t.Helper()
+			if got := diff(path, staged); got != want {
+				t.Errorf("%s, staged=%v:\n got %+v\nwant %+v", path, staged, got, want)
+			}
+		}
+
+		// Before the first commit.
+		writeFile(t, filepath.Join(dir, "a.txt"), "one\n")
+		expect("a.txt", false, FileDiff{Modified: "one\n"})
+		git(t, dir, "add", "a.txt")
+		expect("a.txt", true, FileDiff{Modified: "one\n"})
+		git(t, dir, "commit", "-q", "-m", "first")
+
+		// Staged, then changed again.
+		writeFile(t, filepath.Join(dir, "a.txt"), "two\n")
+		git(t, dir, "add", "a.txt")
+		writeFile(t, filepath.Join(dir, "a.txt"), "three\n")
+		expect("a.txt", true, FileDiff{Original: "one\n", Modified: "two\n"})
+		expect("a.txt", false, FileDiff{Original: "two\n", Modified: "three\n"})
+
+		// Renamed and staged; deleted; binary.
+		git(t, dir, "commit", "-q", "-am", "second")
+		git(t, dir, "mv", "a.txt", "b.txt")
+		expect("b.txt", true, FileDiff{Original: "three\n", Modified: "three\n"})
+		git(t, dir, "commit", "-q", "-m", "renamed")
+		must(t, os.Remove(filepath.Join(dir, "b.txt")))
+		expect("b.txt", false, FileDiff{Original: "three\n"})
+		writeFile(t, filepath.Join(dir, "bin"), "\x00\x01")
+		expect("bin", false, FileDiff{Binary: true})
+
+		st := status(t, s, id, dir)
+		for _, p := range []string{"", "/etc/passwd", "../outside", "a/../../x"} {
+			if _, err := s.ChangeDiff(id, st.Root, FileStatus{Path: p, Worktree: "M"}, false); err == nil {
+				t.Errorf("read %q", p)
+			}
+		}
+	})
+}
+
+func TestDeleteBranch(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, other := clones(t, dir)
+		del := func(name string, force bool) DeletedBranch {
+			t.Helper()
+			d, err := s.DeleteBranch(id, work, name, force)
+			must(t, err)
+			return d
+		}
+		hasLocal := func(name string) bool {
+			t.Helper()
+			b, err := s.Branches(id, work)
+			must(t, err)
+			return slices.Contains(b, Branch{Name: name})
+		}
+
+		// Never pushed: nothing on the remote to offer.
+		git(t, work, "branch", "local")
+		if d := del("local", false); d != (DeletedBranch{}) || hasLocal("local") {
+			t.Fatalf("deleting a merged branch: %+v", d)
+		}
+
+		// Commits that are on no other branch are kept until forced.
+		git(t, work, "checkout", "-q", "-b", "wip")
+		commitFile(t, work, "wip", "1")
+		git(t, work, "checkout", "-q", "main")
+		if d := del("wip", false); !d.NotMerged || !hasLocal("wip") {
+			t.Fatalf("deleted an unmerged branch: %+v", d)
+		}
+		if d := del("wip", true); d.NotMerged || hasLocal("wip") {
+			t.Fatalf("forcing: %+v", d)
+		}
+
+		// Pushed: the remote still has it, until that is deleted too.
+		git(t, work, "checkout", "-q", "-b", "topic")
+		git(t, work, "push", "-q", "-u", "origin", "topic")
+		git(t, work, "checkout", "-q", "main")
+		d := del("topic", false)
+		if want := (RemoteBranch{"origin", "topic"}); d.Remote == nil || *d.Remote != want {
+			t.Fatalf("remote = %+v, want %+v", d.Remote, want)
+		}
+		must(t, s.DeleteRemoteBranch(id, work, *d.Remote))
+		if out := git(t, other, "ls-remote", "--heads", "origin", "topic"); out != "" {
+			t.Fatalf("still on the remote: %q", out)
+		}
+		if b, _ := s.Branches(id, work); slices.Contains(b, Branch{"origin/topic", true}) {
+			t.Fatalf("still listed: %v", b)
+		}
+
+		// Deleted on the remote by someone else, though still known here: not offered.
+		git(t, work, "branch", "gone")
+		git(t, work, "push", "-q", "origin", "gone")
+		git(t, other, "push", "-q", "origin", ":gone")
+		if d := del("gone", false); d.Remote != nil {
+			t.Fatalf("offered a branch the remote no longer has: %+v", d.Remote)
+		}
+
+		if _, err := s.DeleteBranch(id, work, "main", true); err == nil {
+			t.Fatal("deleted the checked out branch")
+		}
+		for _, name := range []string{"", "-D"} {
+			if _, err := s.DeleteBranch(id, work, name, true); err == nil {
+				t.Fatalf("deleted branch %q", name)
+			}
+		}
+		if err := s.DeleteRemoteBranch(id, work, RemoteBranch{"origin", "--all"}); err == nil {
+			t.Fatal("accepted an option as a branch")
 		}
 	})
 }

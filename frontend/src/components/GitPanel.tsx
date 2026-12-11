@@ -1,6 +1,8 @@
 import { basename, dirname, joinPath, type FileStatus, type GitStatus } from "../api";
 import { changedFiles, commit, conflictedFiles, refreshStatus, stage, stagedFiles, unstage, useGit } from "../git";
-import { openFile, useApp } from "../store";
+import { diffKey, diffSource, openDiff, openFile, useApp } from "../store";
+import { fileCode } from "./fileCodes";
+import { GitHistory } from "./GitHistory";
 import { Button, IconButton, SectionHeader, inputClass } from "./ui";
 
 /** Rows shown per group; a forgotten .gitignore can list tens of thousands of files. */
@@ -98,6 +100,8 @@ function Repository({ status }: { status: GitStatus }) {
         />
         {!status.files?.length && <p className="px-3 text-fg-muted">No changes.</p>}
       </div>
+
+      <GitHistory status={status} />
     </>
   );
 }
@@ -120,38 +124,40 @@ function FileGroup(props: { title: string; files: FileStatus[]; root: string; st
   );
 }
 
-const green = "text-green-700 dark:text-green-500";
-const amber = "text-amber-700 dark:text-amber-400";
-const codes: Record<string, { label: string; color: string; letter?: string }> = {
-  "?": { label: "Untracked", color: green, letter: "U" },
-  A: { label: "Added", color: green },
-  M: { label: "Modified", color: amber },
-  T: { label: "Type changed", color: amber },
-  D: { label: "Deleted", color: "text-danger" },
-  R: { label: "Renamed", color: "text-sky-600 dark:text-sky-400" },
-  C: { label: "Copied", color: "text-sky-600 dark:text-sky-400" },
-  "!": { label: "Conflict", color: "text-danger" },
-};
-
 function FileRow({ file, root, staged }: { file: FileStatus; root: string; staged: boolean }) {
   const ready = useApp((s) => !!s.conn) && !useGit((s) => s.busy);
-  const isActive = useApp((s) => s.active === joinPath(root, file.path));
   const code = file.conflict ? "!" : staged ? file.index : file.worktree;
-  const { label, color, letter = code } = codes[code] ?? { label: code, color: "text-fg-muted" };
+  const { label, color, letter } = fileCode(code);
   const folder = file.path.includes("/") ? dirname(file.path) : "";
   const gone = file.worktree === "D" || (file.index === "D" && !file.worktree);
+  const path = joinPath(root, file.path);
+  // A conflicted file is edited, to resolve it; other changes are shown.
+  const key = file.conflict ? path : diffKey(diffSource({ commit: null, staged }), file.path);
+  const isActive = useApp((s) => s.active === key);
   return (
     <div
-      title={`${file.origPath ? `${file.origPath} → ` : ""}${file.path} — ${label}`}
+      title={`${file.origPath ? `${file.origPath} → ` : ""}${file.path} — ${label}${file.conflict ? "" : "\nClick to see the changes"}`}
       onClick={() => {
-        if (!gone) void openFile(joinPath(root, file.path));
+        if (file.conflict) void openFile(path);
+        else openDiff({ root, file: { path: file.path, origPath: file.origPath, status: code }, commit: null, staged });
       }}
-      className={`group flex h-[22px] items-center gap-1.5 pr-2 pl-3 whitespace-nowrap ${gone ? "" : "cursor-pointer"} ${
+      className={`group flex h-[22px] cursor-pointer items-center gap-1.5 pr-2 pl-3 whitespace-nowrap ${
         isActive ? "bg-selected" : "hover:bg-hover"
       }`}
     >
       <span className={`max-w-[70%] shrink-0 truncate ${gone ? "line-through" : ""}`}>{basename(file.path)}</span>
       <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{folder}</span>
+      {!gone && !file.conflict && (
+        <IconButton
+          icon="file"
+          title="Open the file"
+          className="invisible size-5! group-hover:visible focus-visible:visible"
+          onClick={(e) => {
+            e.stopPropagation();
+            void openFile(path);
+          }}
+        />
+      )}
       <IconButton
         icon={staged ? "minus" : "plus"}
         title={staged ? "Unstage" : file.conflict ? "Mark as resolved" : "Stage"}

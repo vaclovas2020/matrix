@@ -147,3 +147,79 @@ describe("staging", () => {
     expect(Git.Stage).not.toHaveBeenCalled();
   });
 });
+
+describe("deleting a branch", () => {
+  const answer = async (title: string, id: string) => {
+    const d = await dialog();
+    expect(d.title).toBe(title);
+    d.resolve(id);
+  };
+  const origin = { remote: "origin", name: "topic" };
+
+  it("asks first, and does nothing if cancelled", async () => {
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "cancel");
+    await deleting;
+    expect(Git.DeleteBranch).not.toHaveBeenCalled();
+  });
+
+  it("offers to delete the branch from the remote too", async () => {
+    vi.mocked(Git.DeleteBranch).mockResolvedValue({ notMerged: false, remote: origin });
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    await answer("Delete “origin/topic” too?", "delete");
+    await deleting;
+    expect(Git.DeleteBranch).toHaveBeenCalledExactlyOnceWith("c1", "/repo", "topic", false);
+    expect(Git.DeleteRemoteBranch).toHaveBeenCalledWith("c1", "/repo", origin);
+  });
+
+  it("keeps the remote branch if asked to", async () => {
+    vi.mocked(Git.DeleteBranch).mockResolvedValue({ notMerged: false, remote: origin });
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    await answer("Delete “origin/topic” too?", "keep");
+    await deleting;
+    expect(Git.DeleteRemoteBranch).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask about the remote when it no longer has the branch", async () => {
+    vi.mocked(Git.DeleteBranch).mockResolvedValue({ notMerged: false, remote: null });
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    await deleting;
+    expect(useApp.getState().dialog).toBeNull();
+    expect(Git.DeleteRemoteBranch).not.toHaveBeenCalled();
+  });
+
+  it("asks again before losing commits", async () => {
+    vi.mocked(Git.DeleteBranch)
+      .mockResolvedValueOnce({ notMerged: true, remote: null })
+      .mockResolvedValueOnce({ notMerged: false, remote: origin });
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    await answer("“topic” is not fully merged", "delete");
+    await answer("Delete “origin/topic” too?", "keep");
+    await deleting;
+    expect(vi.mocked(Git.DeleteBranch).mock.calls).toEqual([
+      ["c1", "/repo", "topic", false],
+      ["c1", "/repo", "topic", true],
+    ]);
+  });
+
+  it("keeps an unmerged branch if cancelled", async () => {
+    vi.mocked(Git.DeleteBranch).mockResolvedValue({ notMerged: true, remote: null });
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    await answer("“topic” is not fully merged", "cancel");
+    await deleting;
+    expect(Git.DeleteBranch).toHaveBeenCalledOnce();
+  });
+
+  it("shows why it failed", async () => {
+    vi.mocked(Git.DeleteBranch).mockRejectedValue(new Error("branch is checked out"));
+    const deleting = git.deleteBranch("topic");
+    await answer("Delete branch “topic”?", "delete");
+    expect(await dialog()).toMatchObject({ title: "Could not delete topic", detail: "branch is checked out" });
+    await deleting;
+  });
+});

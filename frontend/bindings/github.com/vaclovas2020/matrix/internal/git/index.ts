@@ -8,6 +8,11 @@ export {
 
 export type {
     Branch,
+    Commit,
+    CommitFile,
+    DeletedBranch,
+    FileDiff,
     FileStatus,
+    RemoteBranch,
     Status
 } from "./models.js";

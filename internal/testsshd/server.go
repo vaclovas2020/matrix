@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -188,17 +189,25 @@ func (s *session) run(command string) {
 		s.mu.Unlock()
 		go func() { _, _ = io.Copy(ptmx, s.ch) }()
 		_, _ = io.Copy(s.ch, ptmx)
-		if err := cmd.Wait(); err != nil {
-			status = 1
-		}
+		status = exitStatus(cmd.Wait())
 		ptmx.Close()
 	} else {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = s.ch, s.ch, s.ch.Stderr()
-		if err := cmd.Run(); err != nil {
-			status = 1
-		}
+		status = exitStatus(cmd.Run())
 	}
 	s.exit(status)
+}
+
+// exitStatus is the command's own exit status, as a real SSH server reports it.
+func exitStatus(err error) uint32 {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		return uint32(exit.ExitCode())
+	}
+	return 1
 }
 
 func (s *session) exit(status uint32) {

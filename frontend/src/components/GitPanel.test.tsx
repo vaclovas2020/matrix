@@ -1,11 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { Git, type GitStatus } from "../api";
+import { FS, Git, type GitStatus } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
-import { change, gitStatus, remote } from "../test/fixtures";
+import { change, content, gitStatus, remote } from "../test/fixtures";
 import { GitPanel } from "./GitPanel";
+
+vi.mock("../buffers");
 
 function show(over: Partial<GitStatus>) {
   const status = gitStatus(over);
@@ -36,10 +38,41 @@ it("groups files, and stages or unstages single ones", async () => {
   expect(screen.getByText("Changes (1)")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Commit" })).toBeInTheDocument();
 
-  await user.click(within(screen.getByTitle("b.txt — Untracked")).getByRole("button", { name: "Stage" }));
+  await user.click(within(screen.getByTitle(/^b\.txt — Untracked/)).getByRole("button", { name: "Stage" }));
   expect(Git.Stage).toHaveBeenCalledWith("c1", "/repo", ["b.txt"]);
-  await user.click(within(screen.getByTitle("src/a.txt — Added")).getByRole("button", { name: "Unstage" }));
+  await user.click(within(screen.getByTitle(/^src\/a\.txt — Added/)).getByRole("button", { name: "Unstage" }));
   expect(Git.Unstage).toHaveBeenCalledWith("c1", "/repo", ["src/a.txt"]);
+});
+
+it("shows the changes of a file clicked, staged or not, and opens a conflicted one", async () => {
+  vi.mocked(FS.ReadFile).mockResolvedValue(content("text"));
+  const user = show({
+    files: [
+      change("src/a.txt", { index: "M", worktree: "M" }),
+      change("new.txt", { origPath: "old.txt", index: "R" }),
+      change("clash", { index: "U", worktree: "U", conflict: true }),
+    ],
+  });
+  const diff = (staged: boolean, path: string, status: string, origPath = "") => ({
+    key: `diff:${staged ? "staged" : "changes"}:${path}`,
+    root: "/repo",
+    file: { path, origPath, status },
+    commit: null,
+    staged,
+  });
+
+  const [stagedRow, changedRow] = screen.getAllByTitle(/^src\/a\.txt — Modified/);
+  await user.click(stagedRow);
+  await user.click(changedRow);
+  await user.click(screen.getByTitle(/^old\.txt → new\.txt — Renamed/));
+  expect(useApp.getState().diffs).toEqual([diff(true, "src/a.txt", "M"), diff(false, "src/a.txt", "M"), diff(true, "new.txt", "R", "old.txt")]);
+  expect(changedRow).not.toHaveClass("bg-selected");
+
+  await user.click(within(changedRow).getByRole("button", { name: "Open the file" }));
+  await vi.waitFor(() => expect(useApp.getState().active).toBe("/repo/src/a.txt"));
+  await user.click(screen.getByTitle(/^clash — Conflict/));
+  await vi.waitFor(() => expect(useApp.getState().active).toBe("/repo/clash"));
+  expect(useApp.getState().diffs).toHaveLength(3);
 });
 
 it("doesn't commit or stage everything while there are conflicts", () => {

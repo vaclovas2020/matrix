@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { errMsg, type Branch } from "../api";
-import { canPullFrom, canPushTo, createBranch, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
+import { canPullFrom, canPushTo, createBranch, deleteBranch, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
 import { toast, useApp } from "../store";
 import { Icon, inputClass } from "./ui";
 
@@ -126,12 +126,20 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
     .filter((b) => (b.remote || b.name !== current) && b.name.toLowerCase().includes(typed.toLowerCase()))
     .slice(0, 100);
   const exists = newName === current || !!branches?.some((b) => !b.remote && b.name === newName);
-  const items: { key: string; label: string; icon: "branch" | "server" | "plus"; run: () => Promise<void> }[] = [
+  const items: {
+    key: string;
+    label: string;
+    icon: "branch" | "server" | "plus";
+    run: () => Promise<void>;
+    /** Set for local branches, which can be deleted. */
+    remove?: () => Promise<void>;
+  }[] = [
     ...matches.map((b) => ({
       key: `${b.remote}:${b.name}`,
       label: b.name,
       icon: b.remote ? ("server" as const) : ("branch" as const),
       run: () => switchBranch(b),
+      remove: b.remote ? undefined : () => deleteBranch(b.name),
     })),
     ...(branches && newName && !exists
       ? [{ key: "new", label: `Create branch “${newName}”`, icon: "plus" as const, run: () => createBranch(newName) }]
@@ -144,6 +152,13 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
     if (!item) return;
     onClose();
     void item.run();
+  }
+
+  function remove(i: number) {
+    const item = items[i];
+    if (!item?.remove) return;
+    onClose();
+    void item.remove();
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -177,16 +192,33 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
         />
         <ul className="mt-1 max-h-72 overflow-auto">
           {items.map((item, i) => (
-            <li key={item.key} ref={i === selected ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}>
+            <li
+              key={item.key}
+              ref={i === selected ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+              className={`group flex items-center rounded ${i === selected ? "bg-accent text-white" : "hover:bg-hover"}`}
+            >
               <button
                 type="button"
                 title={item.label}
-                className={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left ${i === selected ? "bg-accent text-white" : "hover:bg-hover"}`}
+                className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left"
                 onClick={() => pick(i)}
               >
-                <Icon name={item.icon} className="size-3.5 opacity-70" />
+                <Icon name={item.icon} className="size-3.5 shrink-0 opacity-70" />
                 <span className="truncate">{item.label}</span>
               </button>
+              {item.remove && (
+                <button
+                  type="button"
+                  title={`Delete branch ${item.label}`}
+                  aria-label={`Delete branch ${item.label}`}
+                  className={`mr-1 shrink-0 rounded p-0.5 opacity-0 group-hover:opacity-70 hover:!opacity-100 focus-visible:opacity-100 ${
+                    i === selected ? "opacity-70 hover:bg-white/20" : "hover:bg-hover"
+                  }`}
+                  onClick={() => remove(i)}
+                >
+                  <Icon name="close" className="size-3.5" />
+                </button>
+              )}
             </li>
           ))}
           {!items.length && <li className="px-2 py-1 text-fg-muted">{branches ? "Type a name to create a branch." : "Loading…"}</li>}

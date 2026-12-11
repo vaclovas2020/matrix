@@ -23,11 +23,36 @@ export function Branches(connID: string, root: string): $CancellablePromise<$mod
 }
 
 /**
+ * ChangeDiff reads an uncommitted change to a file, as Status listed it: the staged one, from
+ * the last commit to the index, or else the one not staged yet, from the index to the
+ * working tree. root is the repository root.
+ */
+export function ChangeDiff(connID: string, root: string, file: $models.FileStatus, staged: boolean): $CancellablePromise<$models.FileDiff> {
+    return $Call.ByID(2178816588, connID, root, file, staged);
+}
+
+/**
  * Commit commits the staged files, or every change if all is set. An empty message is only
  * accepted while merging, where git has prepared one.
  */
 export function Commit(connID: string, root: string, message: string, all: boolean): $CancellablePromise<void> {
     return $Call.ByID(3866885658, connID, root, message, all);
+}
+
+/**
+ * CommitDiff reads a file that a commit changed, as CommitFiles listed it, before and after
+ * the commit. Before means in the first parent.
+ */
+export function CommitDiff(connID: string, root: string, hash: string, file: $models.CommitFile): $CancellablePromise<$models.FileDiff> {
+    return $Call.ByID(2622254625, connID, root, hash, file);
+}
+
+/**
+ * CommitFiles lists the files a commit changed. A merge is compared with its first parent:
+ * what it brought into the branch.
+ */
+export function CommitFiles(connID: string, root: string, hash: string): $CancellablePromise<$models.CommitFile[] | null> {
+    return $Call.ByID(742358813, connID, root, hash);
 }
 
 /**
@@ -38,11 +63,33 @@ export function CreateBranch(connID: string, root: string, name: string): $Cance
 }
 
 /**
+ * DeleteBranch deletes a local branch that is not checked out. Unless force is set, a branch
+ * with commits that are on no other branch is kept, and NotMerged reported.
+ */
+export function DeleteBranch(connID: string, root: string, name: string, force: boolean): $CancellablePromise<$models.DeletedBranch> {
+    return $Call.ByID(4078622288, connID, root, name, force);
+}
+
+/**
+ * DeleteRemoteBranch deletes a branch from its remote.
+ */
+export function DeleteRemoteBranch(connID: string, root: string, branch: $models.RemoteBranch): $CancellablePromise<void> {
+    return $Call.ByID(2312621286, connID, root, branch);
+}
+
+/**
  * Fetch updates what is known about the branches of every remote, and forgets those that
  * were deleted there. Local branches and files are not touched.
  */
 export function Fetch(connID: string, root: string): $CancellablePromise<void> {
     return $Call.ByID(1450174381, connID, root);
+}
+
+/**
+ * Log lists the newest commits that lead to HEAD, at most limit of them.
+ */
+export function Log(connID: string, root: string, limit: number): $CancellablePromise<$models.Commit[] | null> {
+    return $Call.ByID(4236376259, connID, root, limit);
 }
 
 /**

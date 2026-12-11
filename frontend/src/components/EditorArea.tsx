@@ -1,22 +1,25 @@
 import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
-import { closeFile, closeTerminal, moveTerminal, termKey, useApp, type TermTab } from "../store";
+import { closeDiff, closeFile, closeTerminal, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
+import { DiffView, diffTitle } from "./DiffView";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
 import { Icon } from "./ui";
 
 export function EditorArea() {
   const files = useApp((s) => s.files);
+  const diffs = useApp((s) => s.diffs);
   const active = useApp((s) => s.active);
   const allTerms = useApp((s) => s.terms);
   const terms = allTerms.filter((t) => t.place === "editor");
   const activeFile = files.find((f) => f.path === active);
   const activeTerm = terms.find((t) => termKey(t.id) === active);
+  const activeDiff = diffs.find((d) => d.key === active);
 
   return (
     <div className="relative flex h-full flex-col bg-app">
-      {files.length + terms.length > 0 && (
+      {files.length + diffs.length + terms.length > 0 && (
         <div className="flex h-9 shrink-0 overflow-x-auto bg-panel [&::-webkit-scrollbar]:h-1">
           {files.map((f) => {
             const isActive = f.path === active;
@@ -47,6 +50,9 @@ export function EditorArea() {
               </div>
             );
           })}
+          {diffs.map((d) => (
+            <DiffTabButton key={d.key} tab={d} active={d === activeDiff} />
+          ))}
           {terms.map((t) => (
             <TermTabButton key={t.id} tab={t} active={t === activeTerm} />
           ))}
@@ -57,12 +63,43 @@ export function EditorArea() {
         {activeFile?.notice && (
           <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
         )}
-        {!activeFile && !activeTerm && <EmptyState />}
+        {activeDiff && <DiffView tab={activeDiff} />}
+        {!activeFile && !activeTerm && !activeDiff && <EmptyState />}
         {terms.map((t) => (
           <TerminalView key={t.id} id={t.id} visible={t === activeTerm} />
         ))}
       </div>
       <TermDropZone place="editor" />
+    </div>
+  );
+}
+
+/** Tab of a diff: a file as a commit changed it. */
+function DiffTabButton({ tab, active }: { tab: DiffTab; active: boolean }) {
+  const name = tab.file.path.split("/").pop();
+  const source = tab.commit?.shortHash ?? (tab.staged ? "staged" : "changes");
+  return (
+    <div
+      title={`${tab.file.path} — ${diffTitle(tab)}`}
+      onClick={() => useApp.setState({ active: tab.key })}
+      onAuxClick={(e) => e.button === 1 && closeDiff(tab.key)}
+      className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
+        active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
+      }`}
+    >
+      <Icon name="diff" className="size-3.5" />
+      <span className="truncate">{name}</span>
+      <span className={`shrink-0 text-[11px] text-fg-muted ${tab.commit ? "font-mono" : ""}`}>{source}</span>
+      <button
+        className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
+        title="Close (⌘W)"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeDiff(tab.key);
+        }}
+      >
+        <Icon name="close" className="size-3.5" />
+      </button>
     </div>
   );
 }

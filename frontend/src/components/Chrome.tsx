@@ -33,7 +33,8 @@ export function StatusBar() {
   const lost = !conn && !!root;
   useGitRefresh();
   return (
-    <div className={`flex h-[22px] shrink-0 items-center gap-3 px-2 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>
+    // Wide side padding keeps the first and last items clear of the window's rounded bottom corners on macOS.
+    <div className={`flex h-[22px] shrink-0 items-center gap-3 px-5 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>
       <span className="flex items-center gap-1">
         <Icon name={isLocal(conn) ? "folder" : "server"} className="size-3.5" />
         {conn ? conn.label : lost ? "Disconnected" : "Not connected"}

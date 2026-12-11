@@ -2,7 +2,7 @@
 // commit message and running commands survive switching the sidebar to the file tree.
 import { useEffect } from "react";
 import { create } from "zustand";
-import { Git, basename, errMsg, isInside, type Branch, type FileStatus, type GitStatus } from "./api";
+import { Git, basename, errMsg, isInside, type Branch, type DeletedBranch, type FileStatus, type GitStatus } from "./api";
 import { confirmDialog, refreshTree, saveFile, syncOpenFiles, toast, useApp } from "./store";
 
 interface GitState {
@@ -15,7 +15,7 @@ interface GitState {
   message: string;
 }
 
-export type GitCommand = "stage" | "unstage" | "commit" | "fetch" | "pull" | "push" | "switch";
+export type GitCommand = "stage" | "unstage" | "commit" | "fetch" | "pull" | "push" | "switch" | "delete";
 
 const initial: GitState = { status: null, error: null, busy: null, message: "" };
 
@@ -196,6 +196,62 @@ export async function switchBranch(branch: Branch) {
 
 export async function createBranch(name: string) {
   await run("switch", `Could not create ${name}`, (id, root) => Git.CreateBranch(id, root, name));
+}
+
+/**
+ * Deletes a local branch after asking, and again if it has commits that would be lost. Then offers to delete
+ * the branch it was pushed to as well, if the remote still has it.
+ */
+export async function deleteBranch(name: string) {
+  const sure = await confirmDialog(`Delete branch “${name}”?`, "The branch is deleted from this repository.", [
+    { id: "delete", label: "Delete", danger: true },
+    { id: "cancel", label: "Cancel" },
+  ]);
+  if (sure !== "delete") return;
+  const deleted = await deleteLocal(name, false);
+  if (!deleted) return;
+  if (deleted.notMerged) {
+    const force = await confirmDialog(
+      `“${name}” is not fully merged`,
+      "It has commits that are on no other branch. Deleting it loses them.",
+      [
+        { id: "delete", label: "Delete Anyway", danger: true },
+        { id: "cancel", label: "Cancel" },
+      ],
+    );
+    if (force !== "delete") return;
+    return deleteBranchFinish(name, await deleteLocal(name, true));
+  }
+  return deleteBranchFinish(name, deleted);
+}
+
+async function deleteLocal(name: string, force: boolean) {
+  let deleted: DeletedBranch | null = null;
+  // Waits for a background fetch, which also looks at the remote branches.
+  await run("delete", `Could not delete ${name}`, async (id, root) => {
+    deleted = await settled().then(() => Git.DeleteBranch(id, root, name, force));
+  });
+  return deleted as DeletedBranch | null;
+}
+
+async function deleteBranchFinish(name: string, deleted: DeletedBranch | null) {
+  if (!deleted || deleted.notMerged) return;
+  toast(`Deleted ${name}`);
+  const remote = deleted.remote;
+  if (!remote) return;
+  const where = `${remote.remote}/${remote.name}`;
+  const choice = await confirmDialog(
+    `Delete “${where}” too?`,
+    `The branch still exists on ${remote.remote}. Deleting it there removes it for everyone who uses the remote.`,
+    [
+      { id: "delete", label: "Delete from Remote", danger: true },
+      { id: "keep", label: "Keep" },
+    ],
+  );
+  if (choice !== "delete") return;
+  if (await run("delete", `Could not delete ${where}`, (id, root) => settled().then(() => Git.DeleteRemoteBranch(id, root, remote)))) {
+    toast(`Deleted ${where}`);
+  }
 }
 
 export async function listBranches(): Promise<Branch[]> {

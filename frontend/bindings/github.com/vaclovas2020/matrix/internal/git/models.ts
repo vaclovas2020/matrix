@@ -13,6 +13,85 @@ export interface Branch {
 }
 
 /**
+ * Commit is one entry of the history.
+ */
+export interface Commit {
+    "hash": string;
+    "shortHash": string;
+    "author": string;
+    "email": string;
+
+    /**
+     * author date, Unix seconds
+     */
+    "time": number;
+    "subject": string;
+    "body": string;
+
+    /**
+     * Refs are the branches and tags that point at the commit: "HEAD -> main", "origin/main", "tag: v1".
+     */
+    "refs": string[] | null;
+}
+
+/**
+ * CommitFile is a file a commit changed.
+ */
+export interface CommitFile {
+    /**
+     * relative to the repository root
+     */
+    "path": string;
+
+    /**
+     * OrigPath is the old path of a renamed or copied file.
+     */
+    "origPath": string;
+
+    /**
+     * Status is git's one-letter code: A, M, D, R, C or T.
+     */
+    "status": string;
+
+    /**
+     * Added and Deleted count lines; both are -1 for binary files.
+     */
+    "added": number;
+    "deleted": number;
+}
+
+/**
+ * DeletedBranch is what DeleteBranch did.
+ */
+export interface DeletedBranch {
+    /**
+     * NotMerged is set, and nothing deleted, if deleting the branch would lose commits that
+     * are on no other branch. Delete it with force then.
+     */
+    "notMerged": boolean;
+
+    /**
+     * Remote is the branch the deleted one was pushed to or came from, if the remote still
+     * has it.
+     */
+    "remote": RemoteBranch | null;
+}
+
+/**
+ * FileDiff is a file before and after a commit. A side the file is missing from is empty.
+ */
+export interface FileDiff {
+    "original": string;
+    "modified": string;
+
+    /**
+     * Binary or TooLarge is set, and the text left out, if it can't be shown as text.
+     */
+    "binary": boolean;
+    "tooLarge": boolean;
+}
+
+/**
  * FileStatus is a changed file. Index and Worktree are git's one-letter status codes, empty
  * when that side has no change.
  */
@@ -33,6 +112,18 @@ export interface FileStatus {
      */
     "worktree": string;
     "conflict": boolean;
+}
+
+/**
+ * RemoteBranch is a branch on a remote.
+ */
+export interface RemoteBranch {
+    "remote": string;
+
+    /**
+     * without the remote: "main"
+     */
+    "name": string;
 }
 
 /**

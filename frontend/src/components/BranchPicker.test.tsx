@@ -47,6 +47,18 @@ describe("BranchPicker", () => {
     expect(Git.CreateBranch).toHaveBeenCalledWith("c1", "/repo", "my-new-idea");
   });
 
+  it("deletes a local branch after asking", async () => {
+    const { user } = await open();
+    expect(screen.queryByRole("button", { name: "Delete branch origin/old" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete branch fix" }));
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(Git.Switch).not.toHaveBeenCalled();
+    const dialog = await vi.waitUntil(() => useApp.getState().dialog);
+    expect(dialog.title).toBe("Delete branch “fix”?");
+    dialog.resolve("delete");
+    await vi.waitFor(() => expect(Git.DeleteBranch).toHaveBeenCalledWith("c1", "/repo", "fix", false));
+  });
+
   it("doesn't offer to create a branch that exists", async () => {
     const { user } = await open();
     await user.keyboard("fix");
