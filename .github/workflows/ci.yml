@@ -17,8 +17,37 @@ concurrency:
 # Keep these jobs on GitHub's machines. The repository is public, so a pull request
 # can run any code here, which must not happen on the self-hosted release Mac.
 jobs:
+  # Changes to Markdown files alone skip the checks below. The checks still report, as
+  # skipped, which counts as passing for the required checks of main.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # On any doubt, such as a commit that can't be found, run the checks.
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if files=$(git diff --name-only "$BASE" "$GITHUB_SHA") && [ -n "$files" ] && ! grep -qv '\.md$' <<<"$files"; then
+            echo "Only Markdown files changed:"
+            echo "$files"
+            echo code=false >>"$GITHUB_OUTPUT"
+          else
+            echo code=true >>"$GITHUB_OUTPUT"
+          fi
+
   go:
     name: Go tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Linux, because GitHub's Mac runners can take many minutes to start. The release
     # workflow runs the same tests on a Mac.
     runs-on: ubuntu-latest
@@ -40,6 +69,8 @@ jobs:
 
   frontend:
     name: Frontend checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
