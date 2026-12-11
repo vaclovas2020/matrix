@@ -172,10 +172,10 @@ func TestBranches(t *testing.T) {
 			must(t, err)
 			return b
 		}
-		if got, want := branches(), []Branch{{"main", false}, {"origin/feature/one", true}}; !slices.Equal(got, want) {
+		if got, want := branches(), []Branch{{Name: "main", Default: true}, {Name: "origin/feature/one", Remote: true}}; !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
-		must(t, s.Switch(id, work, Branch{"origin/feature/one", true}))
+		must(t, s.Switch(id, work, Branch{Name: "origin/feature/one", Remote: true}))
 		if st := status(t, s, id, work); st.Branch != "feature/one" || st.Upstream != "origin/feature/one" {
 			t.Fatalf("after switching to a remote branch: %+v", st)
 		}
@@ -391,6 +391,47 @@ func TestChangeDiff(t *testing.T) {
 	})
 }
 
+func TestDefaultBranch(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, _ := clones(t, dir)
+		git(t, work, "branch", "trunk")
+		git(t, work, "checkout", "-q", "-b", "master")
+		defaults := func() []string {
+			t.Helper()
+			b, err := s.Branches(id, work)
+			must(t, err)
+			var names []string
+			for _, b := range b {
+				if b.Default {
+					names = append(names, b.Name)
+				}
+			}
+			return names
+		}
+
+		// Where the remote's HEAD points.
+		if got := defaults(); !slices.Equal(got, []string{"main"}) {
+			t.Fatalf("defaults = %v", got)
+		}
+		if _, err := s.DeleteBranch(id, work, "main", true); err == nil || !strings.Contains(err.Error(), "default branch") {
+			t.Fatalf("deleting the default branch: %v", err)
+		}
+		git(t, work, "push", "-q", "origin", "trunk")
+		git(t, work, "remote", "set-head", "origin", "trunk")
+		if got := defaults(); !slices.Equal(got, []string{"trunk"}) {
+			t.Fatalf("defaults after set-head = %v", got)
+		}
+
+		// Without a remote HEAD, main and master.
+		git(t, work, "remote", "set-head", "origin", "--delete")
+		got := defaults()
+		slices.Sort(got)
+		if !slices.Equal(got, []string{"main", "master"}) {
+			t.Fatalf("defaults without a remote HEAD = %v", got)
+		}
+	})
+}
+
 func TestDeleteBranch(t *testing.T) {
 	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
 		work, other := clones(t, dir)
@@ -436,7 +477,7 @@ func TestDeleteBranch(t *testing.T) {
 		if out := git(t, other, "ls-remote", "--heads", "origin", "topic"); out != "" {
 			t.Fatalf("still on the remote: %q", out)
 		}
-		if b, _ := s.Branches(id, work); slices.Contains(b, Branch{"origin/topic", true}) {
+		if b, _ := s.Branches(id, work); slices.Contains(b, Branch{Name: "origin/topic", Remote: true}) {
 			t.Fatalf("still listed: %v", b)
 		}
 
@@ -473,7 +514,7 @@ func TestFetchAndPullForgetDeletedBranches(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, want)
 			}
 		}
-		main, topic := Branch{"main", false}, Branch{"origin/topic", true}
+		main, topic := Branch{Name: "main", Default: true}, Branch{Name: "origin/topic", Remote: true}
 
 		git(t, other, "push", "-q", "origin", "HEAD:topic")
 		commitFile(t, other, "theirs", "1")

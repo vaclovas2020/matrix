@@ -50,6 +50,7 @@ describe("BranchPicker", () => {
   it("deletes a local branch after asking", async () => {
     const { user } = await open();
     expect(screen.queryByRole("button", { name: "Delete branch origin/old" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete branch feature" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete branch fix" }));
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(Git.Switch).not.toHaveBeenCalled();
@@ -57,6 +58,17 @@ describe("BranchPicker", () => {
     expect(dialog.title).toBe("Delete branch “fix”?");
     dialog.resolve("delete");
     await vi.waitFor(() => expect(Git.DeleteBranch).toHaveBeenCalledWith("c1", "/repo", "fix", false));
+  });
+
+  it("doesn't offer to delete the default branch", async () => {
+    useGit.setState({ status: gitStatus({ branch: "feature" }) });
+    vi.mocked(Git.Branches).mockResolvedValue([branch("main", false, true), branch("feature"), branch("fix")]);
+    const user = userEvent.setup();
+    render(<BranchPicker />);
+    await user.click(screen.getByRole("button", { name: "feature" }));
+    await screen.findByRole("button", { name: "main" });
+    expect(screen.queryByRole("button", { name: "Delete branch main" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete branch fix" })).toBeInTheDocument();
   });
 
   it("doesn't offer to create a branch that exists", async () => {

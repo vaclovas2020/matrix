@@ -59,6 +59,10 @@ type Status struct {
 type Branch struct {
 	Name   string `json:"name"` // remote branches include the remote: "origin/main"
 	Remote bool   `json:"remote"`
+	// Default marks the local branch that a remote's HEAD points at, such as main. Usually it's
+	// protected on the remote too, so it can't be deleted here. Without a remote HEAD, as in a
+	// repository that was pushed rather than cloned, main and master count as default.
+	Default bool `json:"default"`
 }
 
 // Commit is one entry of the history.
@@ -554,18 +558,32 @@ func (r repo) branches() ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
+	var defaults []string
 	local, remote := []Branch{}, []Branch{}
 	for line := range strings.Lines(out) {
 		ref, symref, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
 			local = append(local, Branch{Name: name})
-		} else if name, ok := strings.CutPrefix(ref, "refs/remotes/"); ok && symref == "" {
-			remote = append(remote, Branch{Name: name, Remote: true})
+		} else if name, ok := strings.CutPrefix(ref, "refs/remotes/"); ok {
+			if symref == "" {
+				remote = append(remote, Branch{Name: name, Remote: true})
+			} else if remoteName, ok := strings.CutSuffix(name, "/HEAD"); ok {
+				// refs/remotes/origin/HEAD points at refs/remotes/origin/main.
+				if target, ok := strings.CutPrefix(symref, "refs/remotes/"+remoteName+"/"); ok {
+					defaults = append(defaults, target)
+				}
+			}
 		}
+	}
+	if len(defaults) == 0 {
+		defaults = []string{"main", "master"}
+	}
+	for i := range local {
+		local[i].Default = slices.Contains(defaults, local[i].Name)
 	}
 	remote = slices.DeleteFunc(remote, func(b Branch) bool {
 		_, short, _ := strings.Cut(b.Name, "/")
-		return slices.Contains(local, Branch{Name: short})
+		return slices.ContainsFunc(local, func(l Branch) bool { return l.Name == short })
 	})
 	return append(local, remote...), nil
 }
@@ -591,6 +609,13 @@ func (r repo) deleteBranch(name string, force bool) (DeletedBranch, error) {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return DeletedBranch{}, fmt.Errorf("invalid branch name %q", name)
 	}
+	branches, err := r.branches()
+	if err != nil {
+		return DeletedBranch{}, err
+	}
+	if slices.Contains(branches, Branch{Name: name, Default: true}) {
+		return DeletedBranch{}, fmt.Errorf("%s is the default branch", name)
+	}
 	// Looked up first: deleting the branch also deletes its settings.
 	remote := r.remoteBranchOf(name)
 
@@ -601,7 +626,7 @@ func (r repo) deleteBranch(name string, force bool) (DeletedBranch, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
 	// In English, to recognise the message.
-	_, err := r.run(ctx, []string{noPrompt, "LC_ALL=C"}, "", "-C", r.dir, "branch", flag, name)
+	_, err = r.run(ctx, []string{noPrompt, "LC_ALL=C"}, "", "-C", r.dir, "branch", flag, name)
 	var ge *gitError
 	if !force && errors.As(err, &ge) && strings.Contains(ge.output, "not fully merged") {
 		return DeletedBranch{NotMerged: true}, nil
