@@ -50,7 +50,7 @@ export const change = (path: string, over: Partial<FileStatus> = {}): FileStatus
   ...over,
 });
 
-export const branch = (name: string, isRemote = false): Branch => ({ name, remote: isRemote });
+export const branch = (name: string, isRemote = false, isDefault = false): Branch => ({ name, remote: isRemote, default: isDefault });
 
 /** A clean repository on main, level with its upstream. */
 export const gitStatus = (over: Partial<GitStatus> = {}): GitStatus => ({

@@ -132,7 +132,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
     label: string;
     icon: "branch" | "server" | "plus";
     run: () => Promise<void>;
-    /** Set for local branches, which can be deleted. */
+    /** Set for local branches other than the default one, which can be deleted. */
     remove?: () => Promise<void>;
   }[] = [
     ...matches.map((b) => ({
@@ -140,7 +140,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
       label: b.name,
       icon: b.remote ? ("server" as const) : ("branch" as const),
       run: () => switchBranch(b),
-      remove: b.remote ? undefined : () => deleteBranch(b.name),
+      remove: b.remote || b.default ? undefined : () => deleteBranch(b.name),
     })),
     ...(branches && newName && !exists
       ? [{ key: "new", label: `Create branch “${newName}”`, icon: "plus" as const, run: () => createBranch(newName) }]

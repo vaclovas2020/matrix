@@ -10,6 +10,13 @@ export interface Branch {
      */
     "name": string;
     "remote": boolean;
+
+    /**
+     * Default marks the local branch that a remote's HEAD points at, such as main. Usually it's
+     * protected on the remote too, so it can't be deleted here. Without a remote HEAD, as in a
+     * repository that was pushed rather than cloned, main and master count as default.
+     */
+    "default": boolean;
 }
 
 /**
