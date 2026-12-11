@@ -14,7 +14,7 @@ A macOS code editor for working on remote machines over SSH and on local files, 
 
 ## Install
 
-Download `Matrix-<version>.pkg` from [Releases](https://github.com/vaclovas2020/matrix/releases/latest) and open it. It needs macOS 12 or later and installs Matrix in Applications. Releases are signed with Developer ID and notarized by Apple.
+Download `Matrix-<version>.pkg` from [Releases](https://github.com/vaclovas2020/matrix/releases/latest) and open it. It needs macOS 13 or later and installs Matrix in Applications. Releases are signed with Developer ID and notarized by Apple.
 
 ## Shortcuts
 
@@ -31,7 +31,7 @@ Download `Matrix-<version>.pkg` from [Releases](https://github.com/vaclovas2020/
 
 ## Development
 
-Requirements: Go 1.26+, Node 20+, Wails 3 CLI (`wails3`).
+Requirements: Go 1.27.5+, Node 20+, Wails 3 CLI (`wails3`).
 
 ```sh
 wails3 dev          # run with hot reload

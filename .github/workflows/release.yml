@@ -174,3 +174,9 @@ jobs:
             --title "Matrix $VERSION" \
             --generate-notes \
             --verify-tag $PRERELEASE
+
+      # The runner is a real Mac: don't leave a second matrix.app and other
+      # build output in its work folder.
+      - name: Remove build output
+        if: always()
+        run: git clean -ffdxq
