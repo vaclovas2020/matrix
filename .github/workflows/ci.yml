@@ -19,8 +19,10 @@ concurrency:
 jobs:
   go:
     name: Go tests
-    runs-on: macos-15
-    timeout-minutes: 20
+    # Linux, because GitHub's Mac runners can take many minutes to start. The release
+    # workflow runs the same tests on a Mac.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,8 +32,11 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The server tag leaves out Wails' window code, which needs GTK on Linux.
       - name: Test
-        run: go test ./internal/...
+        env:
+          CGO_ENABLED: 0
+        run: go test -tags server ./internal/...
 
   frontend:
     name: Frontend checks
