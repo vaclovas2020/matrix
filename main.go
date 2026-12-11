@@ -19,6 +19,10 @@ var assets embed.FS
 // Development builds keep "dev", which disables auto-update.
 var version = "dev"
 
+// titleBarHeight is the height of the compact toolbar on macOS 26 and later; earlier
+// versions make it slightly lower, which leaves the buttons less than a pixel off.
+const titleBarHeight = 40
+
 // EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
 const EventCheckForUpdates = "menu:check-updates"
 
@@ -60,9 +64,20 @@ func main() {
 		MinWidth:  800,
 		MinHeight: 500,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 38,
+			// Keep in step with the height of TitleBar in frontend/src/components/Chrome.tsx.
+			InvisibleTitleBarHeight: titleBarHeight,
 			Backdrop:                application.MacBackdropNormal,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			// The window buttons sit in the middle of an empty toolbar. A compact one
+			// is as tall as the app's own title bar; a regular one is taller, which
+			// put the buttons below the middle of the title bar.
+			TitleBar: application.MacTitleBar{
+				AppearsTransparent:   true,
+				HideTitle:            true,
+				FullSizeContent:      true,
+				UseToolbar:           true,
+				HideToolbarSeparator: true,
+				ToolbarStyle:         application.MacToolbarStyleUnifiedCompact,
+			},
 		},
 		BackgroundColour: application.NewRGB(30, 30, 30),
 		URL:              "/",

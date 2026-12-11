@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
 )
@@ -42,9 +43,9 @@ func zippedApp(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// runUpdater drives the real Wails updater (download → verify → unzip) against a
-// fake GitHub release signed with signer, while the app trusts trustedPub.
-func runUpdater(t *testing.T, signWith string, trustPub []byte) (*updater.Updater, error) {
+// newUpdater sets up the real Wails updater against a fake GitHub release of 9.9.9
+// signed with signWith, while the app trusts trustPub. wrap, if set, wraps the provider.
+func newUpdater(t *testing.T, signWith string, trustPub []byte, wrap func(updater.Provider) updater.Provider) *updater.Updater {
 	payload := zippedApp(t)
 	sum := sha256.Sum256(payload)
 	priv, err := ParsePrivateKey(signWith)
@@ -56,10 +57,14 @@ func runUpdater(t *testing.T, signWith string, trustPub []byte) (*updater.Update
 	if err != nil {
 		t.Fatal(err)
 	}
+	var provider updater.Provider = p
+	if wrap != nil {
+		provider = wrap(p)
+	}
 	u := updater.New(&fakeHost{})
 	if err := u.Init(updater.Config{
 		CurrentVersion: "1.0.0",
-		Providers:      []updater.Provider{p},
+		Providers:      []updater.Provider{provider},
 		PublicKey:      trustPub,
 		Window:         updater.WindowNone,
 		Platform:       "darwin",
@@ -67,7 +72,69 @@ func runUpdater(t *testing.T, signWith string, trustPub []byte) (*updater.Update
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return u
+}
+
+// runUpdater drives the updater through download → verify → unzip.
+func runUpdater(t *testing.T, signWith string, trustPub []byte) (*updater.Updater, error) {
+	u := newUpdater(t, signWith, trustPub, nil)
 	return u, u.CheckAndInstall(context.Background())
+}
+
+// gatedProvider holds every check until open is closed.
+type gatedProvider struct {
+	updater.Provider
+	open chan struct{}
+}
+
+func (g gatedProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
+	<-g.open
+	return g.Provider.Check(ctx, req)
+}
+
+func TestCheckNowReportsTheStagedUpdate(t *testing.T) {
+	seed, pubB64, _ := GenerateKey()
+	pub, _ := ParsePublicKey(pubB64)
+	s := &Service{version: "1.0.0", upd: newUpdater(t, seed, pub, nil)}
+	st, err := s.CheckNow()
+	if err != nil || st.ReadyVersion != "9.9.9" {
+		t.Fatalf("got %+v %v, want 9.9.9 ready at once", st, err)
+	}
+	// Asking again doesn't download it again.
+	if st, err := s.CheckNow(); err != nil || st.ReadyVersion != "9.9.9" {
+		t.Fatalf("second check: %+v %v", st, err)
+	}
+}
+
+func TestCheckNowWaitsForBackgroundCheck(t *testing.T) {
+	seed, pubB64, _ := GenerateKey()
+	pub, _ := ParsePublicKey(pubB64)
+	open := make(chan struct{})
+	u := newUpdater(t, seed, pub, func(p updater.Provider) updater.Provider { return gatedProvider{p, open} })
+	s := &Service{version: "1.0.0", upd: u}
+
+	background := make(chan error, 1)
+	go func() { background <- s.checkAndInstall(context.Background()) }()
+	for u.State() != updater.StateChecking {
+		time.Sleep(time.Millisecond)
+	}
+	manual := make(chan Status, 1)
+	go func() {
+		st, _ := s.CheckNow()
+		manual <- st
+	}()
+	select {
+	case st := <-manual:
+		t.Fatalf("answered %+v while the background check was still running", st)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(open)
+	if err := <-background; err != nil {
+		t.Fatal(err)
+	}
+	if st := <-manual; st.ReadyVersion != "9.9.9" {
+		t.Fatalf("got %+v, want 9.9.9 ready", st)
+	}
 }
 
 func TestUpdaterInstallsSignedRelease(t *testing.T) {

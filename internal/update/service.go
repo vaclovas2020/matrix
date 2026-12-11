@@ -42,11 +42,14 @@ type Status struct {
 // which only happens when the user asks for it (Restart).
 type Service struct {
 	version string
-	mu      sync.Mutex
-	upd     *updater.Updater
-	ready   string
-	stop    context.CancelFunc
-	lock    *os.File // held while running, see cleanStaging
+	// checking is held while a check or download runs, so that "Check for
+	// Updates…" waits for one that is already running in the background.
+	checking sync.Mutex
+	mu       sync.Mutex
+	upd      *updater.Updater
+	ready    string
+	stop     context.CancelFunc
+	lock     *os.File // held while running, see cleanStaging
 }
 
 // NewService creates the update service for the running version ("dev" disables updates).
@@ -74,13 +77,6 @@ func (s *Service) Attach(app *application.App) error {
 	}); err != nil {
 		return err
 	}
-	app.Event.On(updater.EventUpdateReady, func(e *application.CustomEvent) {
-		if rel, ok := e.Data.(*updater.Release); ok && rel != nil {
-			s.mu.Lock()
-			s.ready = rel.Version
-			s.mu.Unlock()
-		}
-	})
 	app.Event.On(updater.EventError, func(e *application.CustomEvent) {
 		log.Printf("updater: %v", e.Data)
 	})
@@ -124,18 +120,33 @@ func (s *Service) updater() *updater.Updater {
 	return s.upd
 }
 
+// checkAndInstall checks for a newer release, then downloads, verifies and
+// stages it. The staged version is recorded before it returns: the updater
+// also announces it with an event, but Wails delivers events to listeners
+// later, after Status may already have been asked.
 func (s *Service) checkAndInstall(ctx context.Context) error {
 	u := s.updater()
 	if u == nil {
 		return nil
 	}
-	switch u.State() {
-	case updater.StateChecking, updater.StateDownloading, updater.StateVerifying, updater.StateInstalling, updater.StateReady:
-		return nil // busy, or an update is already staged
+	s.checking.Lock()
+	defer s.checking.Unlock()
+	if s.Status().ReadyVersion != "" {
+		return nil // staged already, waiting for a restart
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	return u.CheckAndInstall(ctx) // WindowNone: checks, then downloads + verifies + stages silently
+	rel, err := u.Check(ctx)
+	if err != nil || rel == nil {
+		return err
+	}
+	if err := u.DownloadAndInstall(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.ready = rel.Version
+	s.mu.Unlock()
+	return nil
 }
 
 // Status returns the running version and any staged update.
@@ -146,7 +157,8 @@ func (s *Service) Status() Status {
 }
 
 // CheckNow runs a check (and silent install) immediately, e.g. from the
-// "Check for Updates…" menu item. It returns the resulting status.
+// "Check for Updates…" menu item. If a background check is running, it waits
+// for that one instead. It returns the resulting status.
 func (s *Service) CheckNow() (Status, error) {
 	if s.updater() == nil {
 		return s.Status(), errors.New("updates are disabled in development builds")

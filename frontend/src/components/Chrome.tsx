@@ -15,7 +15,8 @@ export function TitleBar() {
   const name = term?.title ?? active?.split("/").pop();
   const where = isLocal(conn) ? root : root ? `${conn?.label ?? target?.host ?? ""}:${root}` : conn?.label;
   return (
-    <div className="drag-region flex h-[38px] shrink-0 items-center justify-center border-b border-line bg-titlebar pl-20 text-[12px] text-fg-muted">
+    // As tall as the window's compact toolbar (titleBarHeight in main.go), so the window buttons are centred in it.
+    <div className="drag-region flex h-[40px] shrink-0 items-center justify-center border-b border-line bg-titlebar pl-20 text-[12px] text-fg-muted">
       <span className="truncate">{[name, where, "Matrix"].filter(Boolean).join(" — ")}</span>
     </div>
   );
