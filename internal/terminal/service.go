@@ -72,7 +72,9 @@ type OpenOptions struct {
 	Cwd    string `json:"cwd"`
 	Cols   int    `json:"cols"`
 	Rows   int    `json:"rows"`
-	// Command, if set, is typed into the shell after it starts (e.g. "claude").
+	// Command, if set, is typed into the shell after it starts (e.g. "claude"), followed by
+	// exit, so the terminal ends when the command does. A command that fails (exits with a
+	// non-zero status) counts as an unexpected exit, so its tab stays open to show why.
 	Command string `json:"command"`
 }
 
@@ -159,10 +161,10 @@ func (s *Service) Open(opts OpenOptions) error {
 	s.terms[opts.ID] = sess
 	s.mu.Unlock()
 
-	go s.pump(opts.ID, out, wait, sess)
+	go s.pump(opts.ID, out, wait, sess, opts.Command != "")
 
 	if opts.Command != "" {
-		_, _ = sess.Write([]byte(opts.Command + "\r"))
+		_, _ = sess.Write([]byte(commandLine(opts.Command)))
 	}
 	return nil
 }
@@ -210,9 +212,17 @@ func (s *Service) get(id string) (session, error) {
 	return t, nil
 }
 
+// commandLine is what's typed into the shell to run command and then end the shell with the
+// command's status. The command keeps running in the shell rather than replacing it (exec),
+// so job control still works: a command suspended with Ctrl+Z leaves the shell to resume it.
+func commandLine(command string) string {
+	return command + "; exit\r"
+}
+
 // pump forwards output to the frontend. It coalesces whatever is already buffered into a
 // single event (keeps keystroke echo immediate while avoiding event floods from TUIs).
-func (s *Service) pump(id string, r io.Reader, wait func() error, sess session) {
+// A terminal that runs a command exits with the command's status, so any failure is unexpected.
+func (s *Service) pump(id string, r io.Reader, wait func() error, sess session, command bool) {
 	const maxBatch = 256 << 10
 	started := time.Now()
 	chunks := make(chan []byte, 256)
@@ -254,7 +264,7 @@ func (s *Service) pump(id string, r io.Reader, wait func() error, sess session) 
 	if wait != nil {
 		if err := wait(); err != nil {
 			exit.Error = err.Error()
-			exit.Unexpected = unexpectedExit(err, time.Since(started))
+			exit.Unexpected = command || unexpectedExit(err, time.Since(started))
 		}
 	}
 	s.mu.Lock()

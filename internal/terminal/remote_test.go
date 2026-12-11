@@ -54,7 +54,7 @@ func TestRemoteTerminalCwdSizeAndResize(t *testing.T) {
 	cwd := filepath.Join(t.TempDir(), "my project")
 	_ = os.MkdirAll(cwd, 0o755)
 	err := s.Open(OpenOptions{ID: "r1", Kind: "remote", ConnID: res.Connection.ID, Cwd: cwd, Cols: 100, Rows: 30,
-		Command: `echo "cwd=$(pwd -P)"; stty size; echo "term=$TERM"; read x; stty size; exit`})
+		Command: `echo "cwd=$(pwd -P)"; stty size; echo "term=$TERM"; read x; stty size`})
 	if err != nil {
 		t.Fatal(err)
 	}
