@@ -34,15 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # No Actions caches: a run on a tag can't read the cache of an earlier tag,
+      # so each release would only spend time saving one. The runner's own Go
+      # and npm caches stay on disk between runs.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
