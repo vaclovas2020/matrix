@@ -13,7 +13,7 @@ A macOS code editor built with Wails 3: Go backend (`internal/`), React + TypeSc
 
 Run what CI runs (`.github/workflows/ci.yml`) before committing:
 
-- Go: `gofmt -l .` (must list nothing), `go test -tags server -cover ./internal/...`
+- Go: `gofmt -l .` (must list nothing), `go mod tidy -diff` (must show nothing), `go test -tags server -cover ./internal/...`
 - Frontend, in `frontend/`: `npx tsc --noEmit`, `npm run lint`, `npm run test:coverage`
 
 CI fails when coverage drops below a minimum: 90% of Go statements (leaving out `internal/testsshd`), set by `MIN_COVERAGE` in `ci.yml`, and the frontend thresholds in `frontend/vitest.config.ts`. It shows the coverage in each job's summary.
