@@ -226,6 +226,71 @@ describe("recent workspaces", () => {
   });
 });
 
+describe("reopening the last workspace", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("the window opened at launch reopens the workspace opened last, once", () => {
+    store.openFolder(remote, "/a");
+    store.openFolder(remote, "/b");
+    expect(store.workspaceToRestore()).toEqual({ ...target, label: "me@box", root: "/b" });
+    // Not again when the window reloads.
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("a new window starts empty", () => {
+    store.openFolder(remote, "/a");
+    window.history.replaceState(null, "", "/?new");
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("has nothing to reopen at first, or with damaged storage", () => {
+    expect(store.workspaceToRestore()).toBeNull();
+    sessionStorage.clear();
+    localStorage.setItem("matrix.last", "{oops");
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("forgets a remote workspace the user closes, but not one whose connection dropped", async () => {
+    store.openFolder(remote, "/a");
+    store.connectionLost("c1");
+    expect(store.workspaceToRestore()).toMatchObject({ root: "/a" });
+    sessionStorage.clear();
+    expect(await store.disconnect()).toBe(true);
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("forgets a local folder the user closes", async () => {
+    const opening = store.openLocalFolder("/notes");
+    await answer("close");
+    await opening;
+    expect(store.workspaceToRestore()).toMatchObject({ local: true, root: "/notes" });
+    sessionStorage.clear();
+    await store.disconnect();
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("keeps the workspace another window opened later", async () => {
+    store.openFolder(remote, "/b");
+    // This window still shows /a; another one opened /b after it.
+    useApp.setState({ root: "/a" });
+    await store.disconnect();
+    expect(store.workspaceToRestore()).toMatchObject({ root: "/b" });
+  });
+
+  it("forgets a workspace removed from the recent list", () => {
+    store.openFolder(remote, "/a");
+    store.openFolder(remote, "/b");
+    store.forgetRecent({ ...target, label: "me@box", root: "/a" });
+    expect(store.workspaceToRestore()).toMatchObject({ root: "/b" });
+    sessionStorage.clear();
+    store.forgetRecent({ ...target, label: "me@box", root: "/b" });
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+});
+
 describe("terminals", () => {
   it("starts in the open folder on the remote host", async () => {
     await store.newTerminal("remote");

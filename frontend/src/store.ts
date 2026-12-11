@@ -96,6 +96,8 @@ interface State {
   language: string;
   dialog: Dialog | null;
   toast: { id: string; text: string; error: boolean } | null;
+  /** recentKey() of the workspace being reopened at launch. */
+  restoring: string | null;
   /** Running version and any update downloaded in the background, waiting for a restart. */
   update: { version: string; enabled: boolean; ready: string; busy: boolean };
 }
@@ -118,6 +120,7 @@ export const useApp = create<State>(() => ({
   language: "",
   dialog: null,
   toast: null,
+  restoring: null,
   update: { version: "", enabled: false, ready: "", busy: false },
 }));
 
@@ -237,6 +240,7 @@ export async function disconnect(): Promise<boolean> {
   const { conn, root } = get();
   if (!conn && !root) return true;
   if (!(await confirmDiscardAll())) return false;
+  forgetLast();
   for (const f of get().files) buffers.dispose(f.path);
   for (const d of get().diffs) diffs.dispose(d.key);
   for (const t of get().terms.filter((t) => t.kind === "remote")) closeTerminal(t.id);
@@ -271,7 +275,14 @@ export interface Recent extends Target {
   local?: boolean;
 }
 
+/** Identifies a recent workspace. */
+export const recentKey = (r: Recent) => `recent:${r.label}:${r.root}`;
+
 const RECENT_KEY = "matrix.recent";
+/** The workspace opened last in any window, until the user closes it. */
+const LAST_KEY = "matrix.last";
+/** Set in a window's session once it has looked for a workspace to reopen. */
+const RESTORED_KEY = "matrix.restored";
 
 export function loadRecent(): Recent[] {
   try {
@@ -290,11 +301,43 @@ function rememberRecent() {
   else return;
   const list = loadRecent().filter((r) => !(r.label === entry.label && r.root === entry.root));
   localStorage.setItem(RECENT_KEY, JSON.stringify([entry, ...list].slice(0, 12)));
+  localStorage.setItem(LAST_KEY, JSON.stringify(entry));
+}
+
+function loadLast(): Recent | null {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_KEY) ?? "null") as Recent | null;
+  } catch {
+    return null;
+  }
+}
+
+/** The user closed this window's workspace: don't reopen it at the next launch. */
+function forgetLast() {
+  const { conn, target, root } = get();
+  const last = loadLast();
+  if (!last || last.root !== root) return;
+  const same = last.local ? isLocal(conn) : !isLocal(conn) && last.host === target?.host && last.port === target.port;
+  if (same) localStorage.removeItem(LAST_KEY);
+}
+
+/**
+ * The workspace to reopen when this window loads: the one open last, local or on an SSH
+ * host. Only the window the app opens at launch reopens it, and only once: windows opened
+ * from File › New Window load with "?new" and start empty, like a reloaded window.
+ */
+export function workspaceToRestore(): Recent | null {
+  if (sessionStorage.getItem(RESTORED_KEY)) return null;
+  sessionStorage.setItem(RESTORED_KEY, "1");
+  if (new URLSearchParams(window.location.search).has("new")) return null;
+  return loadLast();
 }
 
 export function forgetRecent(r: Recent) {
   const list = loadRecent().filter((x) => !(x.label === r.label && x.root === r.root));
   localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  const last = loadLast();
+  if (last?.label === r.label && last.root === r.root) localStorage.removeItem(LAST_KEY);
 }
 
 // ---------- files ----------

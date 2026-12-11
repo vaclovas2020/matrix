@@ -22,7 +22,7 @@ export function ConfirmHostKey(requestID: string, accept: boolean): $Cancellable
 }
 
 /**
- * Connect opens an SSH connection plus an SFTP session.
+ * Connect opens an SSH connection plus an SFTP session for the window that asks.
  */
 export function Connect(req: $models.ConnectRequest): $CancellablePromise<$models.ConnectResult> {
     return $Call.ByID(3007855435, req);

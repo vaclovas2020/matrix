@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SSH, type ConnectResult } from "./api";
-import { connect } from "./connect";
+import { FS, SSH, type ConnectResult } from "./api";
+import { connect, restoreWorkspace } from "./connect";
 import { useApp, type Dialog } from "./store";
 import { remote, target } from "./test/fixtures";
 import { emit } from "./test/wails-runtime";
@@ -94,4 +94,47 @@ it("notices a dropped connection", async () => {
   useApp.setState({ conn: remote, root: "/repo" });
   await emit("ssh:disconnected", "c1");
   expect(useApp.getState()).toMatchObject({ conn: null, root: "/repo" });
+});
+
+describe("reopening the last workspace at launch", () => {
+  const remember = (r: object) => localStorage.setItem("matrix.last", JSON.stringify(r));
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+    vi.mocked(FS.ResolveDir).mockImplementation((async (_id: string, dir: string) => dir) as unknown as typeof FS.ResolveDir);
+  });
+
+  it("connects to the host and opens the folder, showing which one meanwhile", async () => {
+    remember({ ...target, label: "me@box", root: "/srv/app" });
+    replies(connected);
+    const restoring = restoreWorkspace();
+    expect(useApp.getState().restoring).toBe("recent:me@box:/srv/app");
+    await restoring;
+    expect(SSH.Connect).toHaveBeenCalledWith(expect.objectContaining({ host: "box", user: "me", port: 22 }));
+    expect(FS.ResolveDir).toHaveBeenCalledWith("c1", "/srv/app");
+    expect(useApp.getState()).toMatchObject({ conn: remote, root: "/srv/app", restoring: null });
+  });
+
+  it("opens a folder on this Mac", async () => {
+    remember({ host: "", user: "", port: 0, label: "This Mac", root: "/Users/me/notes", local: true });
+    await restoreWorkspace();
+    expect(SSH.Connect).not.toHaveBeenCalled();
+    expect(useApp.getState()).toMatchObject({ conn: { id: "local" }, root: "/Users/me/notes", restoring: null });
+  });
+
+  it("reports a folder that is gone and stays on the start screen", async () => {
+    remember({ host: "", user: "", port: 0, label: "This Mac", root: "/gone", local: true });
+    vi.mocked(FS.ResolveDir).mockRejectedValue(new Error("no such file or directory"));
+    await restoreWorkspace();
+    expect(useApp.getState()).toMatchObject({ root: null, restoring: null, toast: { text: "/gone: no such file or directory", error: true } });
+  });
+
+  it("does nothing in a new window", async () => {
+    remember({ ...target, label: "me@box", root: "/srv/app" });
+    window.history.replaceState(null, "", "/?new");
+    await restoreWorkspace();
+    expect(SSH.Connect).not.toHaveBeenCalled();
+    expect(useApp.getState().restoring).toBeNull();
+  });
 });

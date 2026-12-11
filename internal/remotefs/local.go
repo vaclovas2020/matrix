@@ -1,6 +1,7 @@
 package remotefs
 
 import (
+	"context"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,9 +19,13 @@ type LocalSelection struct {
 	File string `json:"file"`
 }
 
-// PickLocal asks the user for a file or folder on this Mac.
-func (s *Service) PickLocal() (LocalSelection, error) {
+// PickLocal asks the user for a file or folder on this Mac, in a sheet of the window that asks.
+func (s *Service) PickLocal(ctx context.Context) (LocalSelection, error) {
 	app := application.Get()
+	win := app.Window.Current()
+	if w, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		win = w
+	}
 	p, err := app.Dialog.OpenFile().
 		CanChooseFiles(true).
 		CanChooseDirectories(true).
@@ -28,7 +33,7 @@ func (s *Service) PickLocal() (LocalSelection, error) {
 		ShowHiddenFiles(true).
 		SetMessage("Choose a file or folder to edit").
 		SetButtonText("Open").
-		AttachToWindow(app.Window.Current()).
+		AttachToWindow(win).
 		PromptForSingleSelection()
 	if err != nil || p == "" {
 		return LocalSelection{}, err

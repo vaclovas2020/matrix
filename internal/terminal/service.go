@@ -2,6 +2,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vaclovas2020/matrix/internal/sshconn"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/crypto/ssh"
 )
@@ -89,19 +91,18 @@ type Service struct {
 	reg   *sshconn.Registry
 	mu    sync.Mutex
 	terms map[string]session
-	emit  func(name string, data any) // overridable for tests
+	// owners maps a terminal to the window that opened it, which alone gets its output.
+	owners map[string]window.Target
+	emit   func(to window.Target, name string, data any) // overridable for tests
 }
 
 // NewService creates the terminal service.
 func NewService(reg *sshconn.Registry) *Service {
 	return &Service{
-		reg:   reg,
-		terms: map[string]session{},
-		emit: func(name string, data any) {
-			if app := application.Get(); app != nil {
-				app.Event.Emit(name, data)
-			}
-		},
+		reg:    reg,
+		terms:  map[string]session{},
+		owners: map[string]window.Target{},
+		emit:   window.Emit,
 	}
 }
 
@@ -110,6 +111,7 @@ func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	terms := s.terms
 	s.terms = map[string]session{}
+	s.owners = map[string]window.Target{}
 	s.mu.Unlock()
 	for _, t := range terms {
 		_ = t.Close()
@@ -117,8 +119,13 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-// Open starts a shell. Output arrives via "term:data" events; "term:exit" signals the end.
-func (s *Service) Open(opts OpenOptions) error {
+// Open starts a shell for the window that asks. Output arrives in that window via
+// "term:data" events; "term:exit" signals the end.
+func (s *Service) Open(ctx context.Context, opts OpenOptions) error {
+	return s.open(window.From(ctx), opts)
+}
+
+func (s *Service) open(owner window.Target, opts OpenOptions) error {
 	if opts.ID == "" {
 		return errors.New("terminal id is required")
 	}
@@ -159,9 +166,10 @@ func (s *Service) Open(opts OpenOptions) error {
 
 	s.mu.Lock()
 	s.terms[opts.ID] = sess
+	s.owners[opts.ID] = owner
 	s.mu.Unlock()
 
-	go s.pump(opts.ID, out, wait, sess, opts.Command != "")
+	go s.pump(owner, opts.ID, out, wait, sess, opts.Command != "")
 
 	if opts.Command != "" {
 		_, _ = sess.Write([]byte(commandLine(opts.Command)))
@@ -196,9 +204,27 @@ func (s *Service) Close(id string) {
 	s.mu.Lock()
 	t, ok := s.terms[id]
 	delete(s.terms, id)
+	delete(s.owners, id)
 	s.mu.Unlock()
 	if ok {
 		_ = t.Close()
+	}
+}
+
+// WindowClosed terminates the terminals the window opened. Called by the app, not the frontend.
+//
+//wails:ignore
+func (s *Service) WindowClosed(windowID uint) {
+	s.mu.Lock()
+	var ids []string
+	for id, owner := range s.owners {
+		if window.ID(owner) == windowID {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		s.Close(id)
 	}
 }
 
@@ -222,7 +248,7 @@ func commandLine(command string) string {
 // pump forwards output to the frontend. It coalesces whatever is already buffered into a
 // single event (keeps keystroke echo immediate while avoiding event floods from TUIs).
 // A terminal that runs a command exits with the command's status, so any failure is unexpected.
-func (s *Service) pump(id string, r io.Reader, wait func() error, sess session, command bool) {
+func (s *Service) pump(owner window.Target, id string, r io.Reader, wait func() error, sess session, command bool) {
 	const maxBatch = 256 << 10
 	started := time.Now()
 	chunks := make(chan []byte, 256)
@@ -257,7 +283,7 @@ func (s *Service) pump(id string, r io.Reader, wait func() error, sess session, 
 				break drain
 			}
 		}
-		s.emit(EventData, DataEvent{ID: id, Data: base64.StdEncoding.EncodeToString(batch)})
+		s.emit(owner, EventData, DataEvent{ID: id, Data: base64.StdEncoding.EncodeToString(batch)})
 	}
 
 	exit := ExitEvent{ID: id}
@@ -269,7 +295,8 @@ func (s *Service) pump(id string, r io.Reader, wait func() error, sess session, 
 	}
 	s.mu.Lock()
 	delete(s.terms, id)
+	delete(s.owners, id)
 	s.mu.Unlock()
 	_ = sess.Close()
-	s.emit(EventExit, exit)
+	s.emit(owner, EventExit, exit)
 }

@@ -1,6 +1,7 @@
 package sshconn
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vaclovas2020/matrix/internal/testsshd"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -61,7 +63,7 @@ func newTestService(t *testing.T) *Service {
 	t.Helper()
 	svc := NewService(NewRegistry())
 	t.Cleanup(func() { _ = svc.ServiceShutdown() })
-	emit = func(name string, data any) {
+	emit = func(_ window.Target, name string, data any) {
 		if name == EventHostKey {
 			t.Errorf("unexpected host key prompt: %+v", data)
 		}
@@ -78,7 +80,7 @@ func TestConnectWithDefaultKeyFile(t *testing.T) {
 	trust(t, home, srv)
 	svc := newTestService(t)
 
-	res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice"})
+	res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice"})
 	if res.Connection == nil {
 		t.Fatalf("connect failed: %+v", res)
 	}
@@ -101,16 +103,16 @@ func TestConnectWithEncryptedKey(t *testing.T) {
 	req := ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", KeyPath: "~/keys/work"}
 
 	// Without the passphrase the UI is asked for it, naming the key.
-	if res := svc.Connect(req); res.NeedPassphrase != keyPath || res.Connection != nil {
+	if res := svc.Connect(context.Background(), req); res.NeedPassphrase != keyPath || res.Connection != nil {
 		t.Fatalf("expected NeedPassphrase %q, got %+v", keyPath, res)
 	}
 	// A wrong passphrase falls back to asking for a password.
 	req.Passphrase = "wrong"
-	if res := svc.Connect(req); !res.NeedPassword || res.Connection != nil {
+	if res := svc.Connect(context.Background(), req); !res.NeedPassword || res.Connection != nil {
 		t.Fatalf("expected NeedPassword, got %+v", res)
 	}
 	req.Passphrase = "open sesame"
-	if res := svc.Connect(req); res.Connection == nil {
+	if res := svc.Connect(context.Background(), req); res.Connection == nil {
 		t.Fatalf("connect failed: %+v", res)
 	}
 }
@@ -148,7 +150,7 @@ func TestConnectWithAgent(t *testing.T) {
 	srv := testsshd.StartWith(t, testsshd.Options{User: "alice", AuthorizedKeys: []ssh.PublicKey{pub}})
 	trust(t, home, srv)
 	svc := newTestService(t)
-	if res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice"}); res.Connection == nil {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice"}); res.Connection == nil {
 		t.Fatalf("connect with the agent's key failed: %+v", res)
 	}
 }
@@ -168,7 +170,7 @@ func TestConnectWithKeyboardInteractive(t *testing.T) {
 	srv := testsshd.StartWith(t, testsshd.Options{User: "alice", Password: "pw", KeyboardInteractive: true})
 	trust(t, home, srv)
 	svc := newTestService(t)
-	if res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"}); res.Connection == nil {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"}); res.Connection == nil {
 		t.Fatalf("connect failed: %+v", res)
 	}
 }
@@ -184,7 +186,7 @@ func TestConnectThroughJumpHost(t *testing.T) {
 		"\n  ProxyJump hop@"+jump.Addr+",ignored@second.hop\n")
 	svc := newTestService(t)
 
-	res := svc.Connect(ConnectRequest{Host: "target", User: "alice", Password: "pw"})
+	res := svc.Connect(context.Background(), ConnectRequest{Host: "target", User: "alice", Password: "pw"})
 	if res.Connection == nil {
 		t.Fatalf("connect through the jump host failed: %+v", res)
 	}
@@ -209,12 +211,12 @@ func TestConnectErrors(t *testing.T) {
 	home := isolateHome(t)
 	svc := newTestService(t)
 
-	if res := svc.Connect(ConnectRequest{Host: "  "}); res.Error != "host is required" {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "  "}); res.Error != "host is required" {
 		t.Errorf("empty host: %+v", res)
 	}
 
 	closed := freePort(t)
-	if res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: closed, User: "a", Password: "b"}); res.Error == "" || res.Connection != nil {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: closed, User: "a", Password: "b"}); res.Error == "" || res.Connection != nil {
 		t.Errorf("closed port: %+v", res)
 	}
 
@@ -235,19 +237,19 @@ func TestConnectErrors(t *testing.T) {
 		}
 	}()
 	notSSH := ln.Addr().(*net.TCPAddr).Port
-	if res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: notSSH, User: "a", Password: "b"}); res.Error == "" || res.NeedPassword {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: notSSH, User: "a", Password: "b"}); res.Error == "" || res.NeedPassword {
 		t.Errorf("not an SSH server: %+v", res)
 	}
 
 	noSFTP := testsshd.StartWith(t, testsshd.Options{User: "alice", Password: "pw", NoSFTP: true})
 	trust(t, home, noSFTP)
-	if res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: noSFTP.Port, User: "alice", Password: "pw"}); !strings.Contains(res.Error, "sftp subsystem unavailable") {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: noSFTP.Port, User: "alice", Password: "pw"}); !strings.Contains(res.Error, "sftp subsystem unavailable") {
 		t.Errorf("no sftp: %+v", res)
 	}
 
 	// The jump host is down.
 	writeConfig(t, home, "Host viadown\n  HostName 127.0.0.1\n  ProxyJump 127.0.0.1:"+strconv.Itoa(closed)+"\n")
-	if res := svc.Connect(ConnectRequest{Host: "viadown", User: "a", Password: "b"}); !strings.Contains(res.Error, "proxy jump") {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "viadown", User: "a", Password: "b"}); !strings.Contains(res.Error, "proxy jump") {
 		t.Errorf("jump host down: %+v", res)
 	}
 	// The jump host works but the target behind it is down.
@@ -256,7 +258,7 @@ func TestConnectErrors(t *testing.T) {
 	hop := testsshd.StartWith(t, testsshd.Options{User: "hop", AuthorizedKeys: []ssh.PublicKey{pub}})
 	trust(t, home, hop)
 	writeConfig(t, home, "Host viajump\n  HostName 127.0.0.1\n  Port "+strconv.Itoa(closed)+"\n  ProxyJump hop@"+hop.Addr+"\n")
-	if res := svc.Connect(ConnectRequest{Host: "viajump", User: "a", Password: "b"}); res.Error == "" || res.Connection != nil {
+	if res := svc.Connect(context.Background(), ConnectRequest{Host: "viajump", User: "a", Password: "b"}); res.Error == "" || res.Connection != nil {
 		t.Errorf("target behind jump host down: %+v", res)
 	}
 }
@@ -268,7 +270,7 @@ func TestUnreadableKnownHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := newTestService(t)
-	res := svc.Connect(ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
+	res := svc.Connect(context.Background(), ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
 	if !strings.Contains(res.Error, "known_hosts") {
 		t.Fatalf("expected a known_hosts error, got %+v", res)
 	}
@@ -283,15 +285,15 @@ func TestDroppedConnectionIsReported(t *testing.T) {
 	trust(t, home, srv)
 	svc := newTestService(t)
 	dropped := make(chan string, 2)
-	emit = func(name string, data any) {
+	emit = func(_ window.Target, name string, data any) {
 		if name == EventDisconnected {
 			dropped <- data.(string)
 		}
 	}
 
 	req := ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"}
-	kept := svc.Connect(req)
-	gone := svc.Connect(req)
+	kept := svc.Connect(context.Background(), req)
+	gone := svc.Connect(context.Background(), req)
 	if kept.Connection == nil || gone.Connection == nil {
 		t.Fatalf("connect failed: %+v %+v", kept, gone)
 	}
