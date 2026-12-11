@@ -64,6 +64,7 @@ export const gitStatus = (over: Partial<GitStatus> = {}): GitStatus => ({
   hasRemote: true,
   operation: "",
   files: [],
+  ignored: [],
   ...over,
 });
 

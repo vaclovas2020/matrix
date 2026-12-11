@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { basename } from "../api";
 import { reconnect } from "../connect";
+import { refreshStatus } from "../git";
 import { disconnect, isLocal, openLocal, refreshTree, useApp } from "../store";
 import { ConnectionPanel, FolderPicker } from "./ConnectionPanel";
 import { FileTree } from "./FileTree";
@@ -39,7 +40,15 @@ function Files() {
       <SectionHeader
         actions={
           <>
-            <IconButton icon="refresh" title="Refresh" onClick={refreshTree} disabled={!conn} />
+            <IconButton
+              icon="refresh"
+              title="Refresh"
+              onClick={() => {
+                refreshTree();
+                void refreshStatus();
+              }}
+              disabled={!conn}
+            />
             {local && <IconButton icon="folder" title="Open Local File or Folder… (⌘O)" onClick={() => void openLocal()} />}
             <IconButton icon={local ? "close" : "plug"} title={local ? "Close Folder" : "Disconnect"} onClick={() => void disconnect()} />
           </>

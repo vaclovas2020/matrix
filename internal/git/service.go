@@ -50,6 +50,9 @@ type Status struct {
 	// Operation is "merge" or "rebase" while one is waiting to be finished.
 	Operation string       `json:"operation"`
 	Files     []FileStatus `json:"files"`
+	// Ignored lists ignored files and folders, relative to the repository root. An ignored
+	// folder stands for everything in it.
+	Ignored []string `json:"ignored"`
 }
 
 // Branch is a local branch, or a remote one that has no local counterpart yet.
@@ -207,7 +210,7 @@ func (r repo) status() (Status, error) {
 		return Status{}, err
 	}
 	r.dir = strings.TrimSuffix(root, "\n")
-	out, err := r.query("status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	out, err := r.query("status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignored=matching", "-z")
 	if err != nil {
 		return Status{}, err
 	}
@@ -237,9 +240,9 @@ func (r repo) status() (Status, error) {
 	return st, nil
 }
 
-// parseStatus reads `git status --porcelain=v2 --branch -z`.
+// parseStatus reads `git status --porcelain=v2 --branch --ignored -z`.
 func parseStatus(out string) (Status, error) {
-	st := Status{Files: []FileStatus{}}
+	st := Status{Files: []FileStatus{}, Ignored: []string{}}
 	upstream := ""
 	records := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for i := 0; i < len(records); i++ {
@@ -303,6 +306,8 @@ func parseStatus(out string) (Status, error) {
 			})
 		case '?':
 			st.Files = append(st.Files, FileStatus{Path: rec[2:], Worktree: "?"})
+		case '!':
+			st.Ignored = append(st.Ignored, strings.TrimSuffix(rec[2:], "/"))
 		}
 	}
 	return st, nil

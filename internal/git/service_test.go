@@ -117,6 +117,30 @@ func TestStageAndCommit(t *testing.T) {
 	})
 }
 
+func TestIgnoredFiles(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		git(t, dir, "init", "-q")
+		must(t, os.MkdirAll(filepath.Join(dir, "build", "deep"), 0o755))
+		must(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+		writeFile(t, filepath.Join(dir, ".gitignore"), "build\n*.log\n")
+		writeFile(t, filepath.Join(dir, "build", "deep", "out"), "")
+		writeFile(t, filepath.Join(dir, "sub", "a ž.log"), "")
+		writeFile(t, filepath.Join(dir, "sub", "tracked.log"), "")
+		git(t, dir, "add", "-f", "sub/tracked.log")
+
+		// The same from a folder that is ignored itself.
+		for _, from := range []string{dir, filepath.Join(dir, "build", "deep")} {
+			st := status(t, s, id, from)
+			if want := []string{"build", "sub/a ž.log"}; !reflect.DeepEqual(st.Ignored, want) {
+				t.Fatalf("from %s: got %q, want %q", from, st.Ignored, want)
+			}
+			if len(st.Files) != 2 { // .gitignore and tracked.log
+				t.Fatalf("files: %+v", st.Files)
+			}
+		}
+	})
+}
+
 func TestFailedHookShowsItsOutput(t *testing.T) {
 	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
 		git(t, dir, "init", "-q")

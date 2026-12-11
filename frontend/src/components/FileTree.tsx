@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Clipboard } from "@wailsio/runtime";
-import { FS, basename, dirname, errMsg, joinPath, type Entry } from "../api";
+import { FS, basename, dirname, errMsg, isInside, joinPath, type Entry } from "../api";
+import { refreshStatus, useGit } from "../git";
 import { confirmDialog, fileDeleted, fileRenamed, isLocal, openFile, promptText, toast, useApp } from "../store";
 import { Icon } from "./ui";
 
 interface Row {
   entry: Entry;
   depth: number;
+  /** Ignored by git, itself or through a folder it is in. */
+  ignored: boolean;
 }
 
 interface Menu {
@@ -20,6 +23,7 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
   const conn = useApp((s) => s.conn);
   const root = useApp((s) => s.root)!;
   const active = useApp((s) => s.active);
+  const git = useGit((s) => s.status);
   const [children, setChildren] = useState<Map<string, Entry[]>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set([root]));
   const [loading, setLoading] = useState<Set<string>>(new Set());
@@ -65,15 +69,18 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
 
   const rows = useMemo(() => {
     const out: Row[] = [];
-    const walk = (dir: string, depth: number) => {
+    const ignoredPaths = new Set(git?.ignored?.map((p) => joinPath(git.root, p)));
+    const walk = (dir: string, depth: number, dirIgnored: boolean) => {
       for (const entry of children.get(dir) ?? []) {
-        out.push({ entry, depth });
-        if (entry.isDir && expanded.has(entry.path)) walk(entry.path, depth + 1);
+        const ignored = dirIgnored || ignoredPaths.has(entry.path);
+        out.push({ entry, depth, ignored });
+        if (entry.isDir && expanded.has(entry.path)) walk(entry.path, depth + 1, ignored);
       }
     };
-    walk(root, 0);
+    // The open folder can be somewhere inside an ignored one.
+    walk(root, 0, [...ignoredPaths].some((p) => p === root || isInside(root, p)));
     return out;
-  }, [children, expanded, root]);
+  }, [children, expanded, root, git]);
 
   function toggle(dir: string) {
     const opening = !expanded.has(dir);
@@ -152,6 +159,7 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
           await load(dir);
           break;
       }
+      if (action !== "copyPath") void refreshStatus();
     } catch (e) {
       toast(errMsg(e), true);
     }
@@ -164,9 +172,10 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
       onClick={() => setMenu(null)}
     >
       {loading.has(root) && !children.has(root) && <p className="px-4 py-1 text-fg-muted">Loading…</p>}
-      {rows.map(({ entry, depth }) => {
+      {rows.map(({ entry, depth, ignored }) => {
         const isOpen = expanded.has(entry.path);
         const isActive = entry.path === active;
+        const dimmed = ignored ? "opacity-50" : "";
         return (
           <div
             key={entry.path}
@@ -183,8 +192,8 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
             ) : (
               <span className="w-3.5 shrink-0" />
             )}
-            <Icon name={entry.isDir ? "folder" : "file"} className={`size-4 ${entry.isDir ? "text-sky-500" : "text-fg-muted"}`} />
-            <span className={`truncate ${entry.isSymlink ? "italic" : ""}`}>{entry.name}</span>
+            <Icon name={entry.isDir ? "folder" : "file"} className={`size-4 ${entry.isDir ? "text-sky-500" : "text-fg-muted"} ${dimmed}`} />
+            <span className={`truncate ${entry.isSymlink ? "italic" : ""} ${dimmed}`}>{entry.name}</span>
             {entry.isDir && loading.has(entry.path) && <span className="ml-auto text-[11px] text-fg-muted">…</span>}
           </div>
         );

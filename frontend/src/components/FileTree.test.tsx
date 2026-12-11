@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Clipboard } from "@wailsio/runtime";
-import { FS, type Entry } from "../api";
+import { FS, Git, type Entry } from "../api";
+import { useGit } from "../git";
 import { useApp } from "../store";
-import { entry, openFileTab, remote } from "../test/fixtures";
+import { entry, gitStatus, openFileTab, remote } from "../test/fixtures";
 import { Dialogs } from "./Chrome";
 import { FileTree } from "./FileTree";
 
@@ -34,6 +35,7 @@ const focusedInput = () => vi.waitFor(() => expect(screen.getByRole("textbox")).
 
 beforeEach(() => {
   useApp.setState({ ...useApp.getInitialState(), conn: remote, root: "/repo" }, true);
+  useGit.setState(useGit.getInitialState(), true);
   disk = { "/repo": [entry("/repo/src", true), entry("/repo/a.txt")], "/repo/src": [entry("/repo/src/b.txt")] };
   vi.mocked(FS.ListDir).mockImplementation((async (_id: string, dir: string) => disk[dir]) as unknown as typeof FS.ListDir);
 });
@@ -45,6 +47,26 @@ it("loads a folder when it is expanded", async () => {
   expect(await screen.findByTitle("/repo/src/b.txt")).toBeInTheDocument();
   await user.click(screen.getByTitle("/repo/src"));
   expect(screen.queryByTitle("/repo/src/b.txt")).not.toBeInTheDocument();
+});
+
+it("dims what git ignores, with everything in an ignored folder", async () => {
+  useGit.setState({ status: gitStatus({ ignored: ["src"] }) });
+  const user = await show();
+  await user.click(screen.getByTitle("/repo/src"));
+  await screen.findByTitle("/repo/src/b.txt");
+  expect(screen.getByText("src")).toHaveClass("opacity-50");
+  expect(screen.getByText("b.txt")).toHaveClass("opacity-50");
+  expect(screen.getByText("a.txt")).not.toHaveClass("opacity-50");
+
+  act(() => useGit.setState({ status: gitStatus({ ignored: ["a.txt"] }) }));
+  expect(screen.getByText("b.txt")).not.toHaveClass("opacity-50");
+  expect(screen.getByText("a.txt")).toHaveClass("opacity-50");
+});
+
+it("dims everything when the open folder is inside an ignored one", async () => {
+  useGit.setState({ status: gitStatus({ root: "/", ignored: ["repo"] }) });
+  await show();
+  expect(screen.getByText("a.txt")).toHaveClass("opacity-50");
 });
 
 it("creates a file in the folder that was right-clicked", async () => {
@@ -64,6 +86,8 @@ it("renames a file together with its open tab", async () => {
   await user.keyboard("z{Enter}");
   await vi.waitFor(() => expect(FS.Rename).toHaveBeenCalledWith("c1", "/repo/a.txt", "/repo/z.txt"));
   await vi.waitFor(() => expect(useApp.getState().active).toBe("/repo/z.txt"));
+  // The new name may be ignored.
+  await vi.waitFor(() => expect(Git.Status).toHaveBeenCalled());
 });
 
 it("deletes only after confirmation", async () => {
