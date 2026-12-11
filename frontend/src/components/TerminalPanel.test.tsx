@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Term } from "../api";
@@ -100,4 +100,25 @@ it("a tab can be dragged to the other area only", async () => {
   fireEvent.drop(container.firstElementChild!, { dataTransfer });
   expect(useApp.getState()).toMatchObject({ active: "term:two", draggingTerm: null });
   expect(container).toBeEmptyDOMElement();
+});
+
+it("highlights the drop area only while a tab is over it", async () => {
+  twoTabs();
+  const { container } = render(<TermDropZone place="editor" />);
+  const zone = () => container.firstElementChild!;
+  const dataTransfer = { dropEffect: "" };
+  const drag = async () => {
+    act(() => useApp.setState({ draggingTerm: "two" }));
+    await vi.waitFor(() => expect(zone()).not.toHaveClass("bg-accent/20"));
+  };
+
+  await drag();
+  fireEvent.dragOver(zone(), { dataTransfer });
+  expect(zone()).toHaveClass("bg-accent/20");
+  fireEvent.dragLeave(zone());
+  expect(zone()).not.toHaveClass("bg-accent/20");
+  // A drag that ends over it leaves the next drag of the same tab not highlighted.
+  fireEvent.dragOver(zone(), { dataTransfer });
+  act(() => useApp.setState({ draggingTerm: null }));
+  await drag();
 });

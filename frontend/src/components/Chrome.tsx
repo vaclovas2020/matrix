@@ -83,9 +83,15 @@ export function Dialogs() {
   const [value, setValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // A new prompt starts with its initial text, set during render so the first frame shows it.
+  const [shown, setShown] = useState(dialog);
+  if (dialog !== shown) {
+    setShown(dialog);
+    if (dialog?.kind === "prompt") setValue(dialog.initial);
+  }
+
   useEffect(() => {
     if (dialog?.kind === "prompt") {
-      setValue(dialog.initial);
       requestAnimationFrame(() => {
         const el = inputRef.current;
         if (!el) return;

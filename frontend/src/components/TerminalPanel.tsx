@@ -131,18 +131,22 @@ export function termDragProps(id: string) {
 /** Covers its (positioned) parent while a terminal tab from the other area is being dragged. */
 export function TermDropZone({ place }: { place: TermPlace }) {
   const id = useApp((s) => (s.terms.some((t) => t.id === s.draggingTerm && t.place !== place) ? s.draggingTerm : null));
-  const [over, setOver] = useState(false);
-  useEffect(() => setOver(false), [id]);
-  if (!id) return null;
+  // Which tab's drag is over the zone. Cleared once the drag ends, so the next one starts outside.
+  const [overId, setOverId] = useState<string | null>(null);
+  if (!id) {
+    if (overId) setOverId(null);
+    return null;
+  }
+  const over = overId === id;
   return (
     <div
       className={`absolute inset-0 z-50 ${over ? "bg-accent/20 ring-2 ring-accent ring-inset" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
-        setOver(true);
+        setOverId(id);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={() => setOverId(null)}
       onDrop={(e) => {
         e.preventDefault();
         moveTerminal(id, place);

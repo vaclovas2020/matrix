@@ -49,6 +49,17 @@ it("loads a folder when it is expanded", async () => {
   expect(screen.queryByTitle("/repo/src/b.txt")).not.toBeInTheDocument();
 });
 
+it("reloads the open folders on refresh", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<FileTree refreshKey={0} />);
+  await user.click(await screen.findByTitle("/repo/src"));
+  await screen.findByTitle("/repo/src/b.txt");
+  disk["/repo/src"] = [entry("/repo/src/c.txt")];
+  rerender(<FileTree refreshKey={1} />);
+  expect(await screen.findByTitle("/repo/src/c.txt")).toBeInTheDocument();
+  expect(screen.queryByTitle("/repo/src/b.txt")).not.toBeInTheDocument();
+});
+
 it("dims what git ignores, with everything in an ignored folder", async () => {
   useGit.setState({ status: gitStatus({ ignored: ["src"] }) });
   const user = await show();

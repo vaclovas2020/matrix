@@ -111,6 +111,15 @@ describe("BranchPicker", () => {
     });
   });
 
+  it("closes and says why when the branches can't be listed", async () => {
+    vi.mocked(Git.Branches).mockRejectedValue(new Error("not a git repository"));
+    const user = userEvent.setup();
+    render(<BranchPicker />);
+    await user.click(screen.getByRole("button", { name: "main" }));
+    await vi.waitFor(() => expect(screen.queryByPlaceholderText("Find or create a branch")).not.toBeInTheDocument());
+    expect(useApp.getState().toast).toMatchObject({ text: "not a git repository", error: true });
+  });
+
   it("closes on Escape", async () => {
     const { user } = await open();
     await user.keyboard("{Escape}");
