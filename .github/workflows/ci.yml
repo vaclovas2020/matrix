@@ -83,7 +83,7 @@ jobs:
       # count.
       - name: Coverage
         env:
-          MIN_COVERAGE: 70
+          MIN_COVERAGE: 90
         run: |
           grep -v '/internal/testsshd/' coverage.out >app.out
           total=$(go tool cover -func=app.out | awk '/^total:/ { sub(/%/, "", $NF); print $NF }')

@@ -20,6 +20,10 @@ func isolateHome(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Leave the machine's own /etc/ssh/ssh_config out of the tests.
+	old := systemConfigPath
+	systemConfigPath = filepath.Join(home, "no-system-config")
+	t.Cleanup(func() { systemConfigPath = old })
 	return home
 }
 

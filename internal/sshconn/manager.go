@@ -295,6 +295,9 @@ func (s *Service) Connect(req ConnectRequest) ConnectResult {
 	return ConnectResult{Connection: &info}
 }
 
+// keepAliveEvery is how often watch checks that a connection still answers.
+var keepAliveEvery = 30 * time.Second
+
 // watch keeps the connection alive and reports when it drops.
 func (s *Service) watch(c *Conn) {
 	closed := make(chan struct{})
@@ -302,7 +305,7 @@ func (s *Service) watch(c *Conn) {
 		_ = c.Client.Wait()
 		close(closed)
 	}()
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(keepAliveEvery)
 	defer t.Stop()
 loop:
 	for {

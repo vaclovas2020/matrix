@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -73,8 +74,14 @@ func TestCheckNowReportsCheckErrors(t *testing.T) {
 	}
 }
 
+var testApp = sync.OnceValue(func() *application.App {
+	return application.New(application.Options{Name: "matrix-test"})
+})
+
 func TestAttachEnablesUpdatesForReleaseBuilds(t *testing.T) {
-	app := application.New(application.Options{Name: "matrix-test"})
+	app := testApp()
+	// Wails has one app per process, and its updater can be set up only once.
+	app.Updater = updater.New(&fakeHost{})
 	s := NewService("1.2.3")
 	if err := s.Attach(app); err != nil {
 		t.Fatal(err)
