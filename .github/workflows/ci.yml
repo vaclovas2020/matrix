@@ -72,6 +72,14 @@ jobs:
             exit 1
           fi
 
+      # Fails, showing the changes, when go.mod or go.sum don't match the imports.
+      - name: Tidy
+        run: |
+          if ! go mod tidy -diff; then
+            echo "::error::Run go mod tidy and commit go.mod and go.sum"
+            exit 1
+          fi
+
       # The server tag leaves out Wails' window code, which needs GTK on Linux.
       - name: Test
         env:
