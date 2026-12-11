@@ -13,6 +13,7 @@ vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/remotefs");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/sshconn");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/terminal");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/update");
+vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/window");
 
 // Monaco is slow to load and needs web workers. buffers.test.ts brings back the real one.
 vi.mock("../monaco-setup", () => ({ monaco: {} }));
@@ -38,12 +39,12 @@ HTMLCanvasElement.prototype.getContext = () => null;
 
 // Don't import the app's own modules above or in here (other than api.ts): they would be
 // loaded before a test file can mock them.
-const { FS, Git, SSH, Term, Updates } = await import("../api");
+const { FS, Git, SSH, Term, Updates, Windows } = await import("../api");
 
 beforeEach(() => {
   localStorage.clear();
   // Go methods always return a promise, also when a test doesn't care about the answer.
-  for (const service of [FS, Git, SSH, Term, Updates])
+  for (const service of [FS, Git, SSH, Term, Updates, Windows])
     for (const method of Object.values(service)) if (vi.isMockFunction(method)) method.mockReset().mockResolvedValue(undefined);
 });
 

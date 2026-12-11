@@ -2,7 +2,8 @@
 // stages new versions on its own. The UI only shows a "Restart to update" button
 // once one is ready, and lets the user check manually from the menu.
 import { Events } from "@wailsio/runtime";
-import { Updates, errMsg, type UpdateStatus } from "./api";
+import { Updates, Windows, errMsg, type UpdateStatus } from "./api";
+import { setLeaving } from "./closing";
 import { confirmDialog, confirmDiscardAll, toast, useApp } from "./store";
 
 function apply(s: UpdateStatus) {
@@ -54,6 +55,11 @@ export async function checkForUpdates() {
 export async function restartToUpdate() {
   const { update, terms } = useApp.getState();
   if (!update.ready) return;
+  // Quitting asks those windows, and stopping a restart halfway leaves the update stuck.
+  if (await Windows.UnsavedElsewhere().catch(() => false)) {
+    toast("Another Matrix window has unsaved changes. Save or close them, then restart.", true);
+    return;
+  }
   const running = terms.filter((t) => !t.exited).length;
   const choice = await confirmDialog(
     `Restart to update to Matrix ${update.ready}?`,
@@ -67,9 +73,12 @@ export async function restartToUpdate() {
   );
   if (choice !== "restart") return;
   if (!(await confirmDiscardAll())) return;
+  // The user has answered for this window already.
+  setLeaving(true);
   try {
     await Updates.Restart();
   } catch (e) {
+    setLeaving(false);
     toast(`Could not restart: ${errMsg(e)}`, true);
   }
 }

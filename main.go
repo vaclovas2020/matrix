@@ -46,6 +46,7 @@ func main() {
 	reg := sshconn.NewRegistry()
 	ssh := sshconn.NewService(reg)
 	terms := terminal.NewService(reg)
+	windows := window.NewService()
 	updates := update.NewService(version)
 
 	app := application.New(application.Options{
@@ -57,7 +58,10 @@ func main() {
 			application.NewService(git.NewService(reg)),
 			application.NewService(terms),
 			application.NewService(updates),
+			application.NewService(windows),
 		},
+		// Windows with unsaved files are asked first, one by one.
+		ShouldQuit: windows.ShouldQuit,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -69,11 +73,12 @@ func main() {
 	if err := updates.Attach(app); err != nil {
 		log.Printf("auto-update disabled: %v", err)
 	}
+	windows.SetQuit(app.Quit)
 	owners := []windowOwner{ssh, terms}
-	openWindow := func() { newWindow(app, newWindowURL, owners) }
+	openWindow := func() { newWindow(app, newWindowURL, windows, owners) }
 	app.Menu.Set(appMenu(app, openWindow))
 	installDockMenu(openWindow)
-	newWindow(app, "/", owners)
+	newWindow(app, "/", windows, owners)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
@@ -81,9 +86,10 @@ func main() {
 }
 
 // newWindow opens an editor window loading url. A window opened while another is in
-// front gets its size and sits a little below and right of it. When the window closes,
-// the terminals and SSH connections it opened close too.
-func newWindow(app *application.App, url string, owners []windowOwner) {
+// front gets its size and sits a little below and right of it. A window with unsaved
+// files asks before it closes. When it closes, the terminals and SSH connections it
+// opened close too.
+func newWindow(app *application.App, url string, windows *window.Service, owners []windowOwner) {
 	opts := application.WebviewWindowOptions{
 		Title:     "Matrix",
 		Width:     1400,
@@ -119,6 +125,12 @@ func newWindow(app *application.App, url string, owners []windowOwner) {
 		}
 	}
 	w := app.Window.NewWithOptions(opts)
+	windows.Add(w)
+	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if windows.Closing(w.ID()) {
+			e.Cancel()
+		}
+	})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 		for _, o := range owners {
 			o.WindowClosed(w.ID())

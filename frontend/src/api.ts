@@ -14,6 +14,7 @@ export type { Branch, Commit, CommitFile, DeletedBranch, FileDiff, FileStatus, R
 export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";
 export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export type { Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
+export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/internal/window";
 export * as AppEvents from "../bindings/events";
 
 /** Extracts a readable message from a rejected Wails call. */
