@@ -32,7 +32,7 @@ func TestLocalTerminalEchoAndExit(t *testing.T) {
 	}
 
 	err := s.Open(OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Cols: 100, Rows: 30,
-		Command: "echo hello-$((40+2)); stty size; echo $TERM; exit"})
+		Command: "echo hello-$((40+2)); stty size; echo $TERM"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +54,36 @@ func TestLocalTerminalEchoAndExit(t *testing.T) {
 	}
 	if err := s.Write("t1", "x"); err == nil {
 		t.Fatal("write to closed terminal should fail")
+	}
+}
+
+// A command that fails ends its terminal too, but as an unexpected exit, so the tab stays
+// open to show why, however long the command ran.
+func TestFailedCommandExitsUnexpectedly(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	exited := make(chan ExitEvent, 1)
+	s := NewService(nil)
+	s.emit = func(name string, data any) {
+		if ev, ok := data.(ExitEvent); ok {
+			exited <- ev
+		}
+	}
+	if err := s.Open(OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Command: "sleep 3; false"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-exited:
+		if !ev.Unexpected || ev.Error != "exit status 1" {
+			t.Fatalf("failed command should exit unexpectedly with its status: %+v", ev)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("terminal did not exit when its command failed")
+	}
+}
+
+func TestCommandLine(t *testing.T) {
+	if got := commandLine("claude"); got != "claude; exit\r" {
+		t.Fatalf("got %q", got)
 	}
 }
 

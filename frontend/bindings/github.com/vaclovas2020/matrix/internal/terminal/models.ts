@@ -46,7 +46,9 @@ export interface OpenOptions {
     "rows": number;
 
     /**
-     * Command, if set, is typed into the shell after it starts (e.g. "claude").
+     * Command, if set, is typed into the shell after it starts (e.g. "claude"), followed by
+     * exit, so the terminal ends when the command does. A command that fails (exits with a
+     * non-zero status) counts as an unexpected exit, so its tab stays open to show why.
      */
     "command": string;
 }
