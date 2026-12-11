@@ -31,15 +31,20 @@ Download `Matrix-<version>.pkg` from [Releases](https://github.com/vaclovas2020/
 
 ## Development
 
-Requirements: Go 1.27.5+, Node 20+, Wails 3 CLI (`wails3`).
+Requirements: Go 1.27.5+, Node 22.22+, 24.15+ or 26+, Wails 3 CLI (`wails3`).
 
 ```sh
 wails3 dev          # run with hot reload
 wails3 build        # build bin/matrix
 wails3 package      # build Matrix.app
 go test ./internal/...
-cd frontend && npx tsc --noEmit
+cd frontend
+npx tsc --noEmit
+npm test            # Vitest; npm run test:watch reruns on changes
+npm run lint        # Oxlint
 ```
+
+Frontend tests sit next to the code as `*.test.ts(x)`. They run in jsdom, and `frontend/src/test/setup.ts` replaces the Go backend with mocks.
 
 ## Releases
 

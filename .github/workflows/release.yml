@@ -83,6 +83,13 @@ jobs:
       - name: Test
         run: go test ./internal/...
 
+      - name: Lint and test frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+
       - name: Build universal app
         run: |
           wails3 task darwin:package:universal VERSION="$VERSION"

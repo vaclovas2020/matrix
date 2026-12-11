@@ -1,0 +1,68 @@
+import type { Branch, ConnectionInfo, Entry, FileContent, FileStatus, GitStatus } from "../api";
+import type { OpenFile, Target, TermTab } from "../store";
+
+export const target: Target = { host: "box", user: "me", port: 22 };
+export const remote: ConnectionInfo = { id: "c1", label: "me@box", host: "box", user: "me", port: 22, home: "/home/me" };
+
+export const openFileTab = (path: string, over: Partial<OpenFile> = {}): OpenFile => ({
+  path,
+  name: path.split("/").pop()!,
+  mtime: 1,
+  dirty: false,
+  ...over,
+});
+
+export const termTab = (id: string, over: Partial<TermTab> = {}): TermTab => ({
+  id,
+  kind: "remote",
+  title: id,
+  exited: false,
+  place: "panel",
+  ...over,
+});
+
+export const content = (text: string, over: Partial<FileContent> = {}): FileContent => ({
+  path: "",
+  content: text,
+  mtime: 1,
+  size: text.length,
+  binary: false,
+  tooLarge: false,
+  ...over,
+});
+
+export const entry = (path: string, isDir = false): Entry => ({
+  name: path.split("/").pop()!,
+  path,
+  isDir,
+  isSymlink: false,
+  size: 0,
+  mtime: 1,
+  mode: 0o644,
+});
+
+export const change = (path: string, over: Partial<FileStatus> = {}): FileStatus => ({
+  path,
+  origPath: "",
+  index: "",
+  worktree: "",
+  conflict: false,
+  ...over,
+});
+
+export const branch = (name: string, isRemote = false): Branch => ({ name, remote: isRemote });
+
+/** A clean repository on main, level with its upstream. */
+export const gitStatus = (over: Partial<GitStatus> = {}): GitStatus => ({
+  repo: true,
+  root: "/repo",
+  branch: "main",
+  commit: "abc1234",
+  upstream: "origin/main",
+  ahead: 0,
+  behind: 0,
+  hasRemote: true,
+  operation: "",
+  files: [],
+  ...over,
+});

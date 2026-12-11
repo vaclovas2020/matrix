@@ -1,0 +1,77 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { confirmDialog, promptText, toast, useApp } from "../store";
+import { openFileTab, remote, target, termTab } from "../test/fixtures";
+import { Dialogs, StatusBar, TitleBar, Toast } from "./Chrome";
+
+beforeEach(() => useApp.setState(useApp.getInitialState(), true));
+
+describe("Dialogs", () => {
+  const ask = async <T,>(open: () => Promise<T>) => {
+    render(<Dialogs />);
+    let answer!: Promise<T>;
+    await act(async () => void (answer = open()));
+    return { answer, user: userEvent.setup() };
+  };
+
+  it("returns the typed text", async () => {
+    const { answer, user } = await ask(() => promptText("Name"));
+    // It gets focus a frame after the dialog opens.
+    await vi.waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+    await user.keyboard("hello{Enter}");
+    expect(await answer).toBe("hello");
+    expect(screen.queryByText("Name")).not.toBeInTheDocument();
+  });
+
+  it("hides what is typed into a password prompt", async () => {
+    await ask(() => promptText("Password", "", { secret: true }));
+    expect(document.querySelector("input")).toHaveAttribute("type", "password");
+  });
+
+  it("returns the clicked button, and null on Escape", async () => {
+    const buttons = [{ id: "yes", label: "Yes", primary: true }];
+    const { answer, user } = await ask(() => confirmDialog("Sure?", "Really", buttons, "details"));
+    expect(screen.getByText("details")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+    expect(await answer).toBe("yes");
+
+    let second!: Promise<string | null>;
+    await act(async () => void (second = confirmDialog("Sure?", "Really", buttons)));
+    await user.keyboard("{Escape}");
+    expect(await second).toBeNull();
+  });
+});
+
+describe("TitleBar", () => {
+  it("shows the file or terminal and where it is", () => {
+    useApp.setState({ conn: remote, target, root: "/repo", files: [openFileTab("/repo/a.txt")], active: "/repo/a.txt" });
+    render(<TitleBar />);
+    expect(screen.getByText("a.txt — me@box:/repo — Matrix")).toBeInTheDocument();
+    act(() => useApp.setState({ terms: [termTab("t1", { title: "claude", place: "editor" })], active: "term:t1" }));
+    expect(screen.getByText("claude — me@box:/repo — Matrix")).toBeInTheDocument();
+  });
+});
+
+describe("StatusBar", () => {
+  it("shows the state of the connection", () => {
+    render(<StatusBar />);
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    act(() => useApp.setState({ root: "/repo" }));
+    expect(screen.getByText("Disconnected")).toBeInTheDocument();
+  });
+
+  it("offers a restart only once an update is ready", () => {
+    render(<StatusBar />);
+    expect(screen.queryByText("Restart to update")).not.toBeInTheDocument();
+    act(() => useApp.setState({ update: { version: "1.0.0", enabled: true, ready: "1.1.0", busy: false } }));
+    expect(screen.getByText("Restart to update")).toBeInTheDocument();
+  });
+});
+
+it("a toast goes away when clicked", async () => {
+  render(<Toast />);
+  act(() => toast("Saved"));
+  await userEvent.click(screen.getByText("Saved"));
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+});
