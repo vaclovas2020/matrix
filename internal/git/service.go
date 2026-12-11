@@ -61,14 +61,71 @@ type Branch struct {
 	Remote bool   `json:"remote"`
 }
 
+// Commit is one entry of the history.
+type Commit struct {
+	Hash      string `json:"hash"`
+	ShortHash string `json:"shortHash"`
+	Author    string `json:"author"`
+	Email     string `json:"email"`
+	Time      int64  `json:"time"` // author date, Unix seconds
+	Subject   string `json:"subject"`
+	Body      string `json:"body"`
+	// Refs are the branches and tags that point at the commit: "HEAD -> main", "origin/main", "tag: v1".
+	Refs []string `json:"refs"`
+}
+
+// CommitFile is a file a commit changed.
+type CommitFile struct {
+	Path string `json:"path"` // relative to the repository root
+	// OrigPath is the old path of a renamed or copied file.
+	OrigPath string `json:"origPath"`
+	// Status is git's one-letter code: A, M, D, R, C or T.
+	Status string `json:"status"`
+	// Added and Deleted count lines; both are -1 for binary files.
+	Added   int `json:"added"`
+	Deleted int `json:"deleted"`
+}
+
+// FileDiff is a file before and after a commit. A side the file is missing from is empty.
+type FileDiff struct {
+	Original string `json:"original"`
+	Modified string `json:"modified"`
+	// Binary or TooLarge is set, and the text left out, if it can't be shown as text.
+	Binary   bool `json:"binary"`
+	TooLarge bool `json:"tooLarge"`
+}
+
+// maxDiffSize is the largest file shown in a diff, on either side.
+const maxDiffSize = 5 << 20
+
+// RemoteBranch is a branch on a remote.
+type RemoteBranch struct {
+	Remote string `json:"remote"`
+	Name   string `json:"name"` // without the remote: "main"
+}
+
+// DeletedBranch is what DeleteBranch did.
+type DeletedBranch struct {
+	// NotMerged is set, and nothing deleted, if deleting the branch would lose commits that
+	// are on no other branch. Delete it with force then.
+	NotMerged bool `json:"notMerged"`
+	// Remote is the branch the deleted one was pushed to or came from, if the remote still
+	// has it.
+	Remote *RemoteBranch `json:"remote"`
+}
+
 // Service is the Wails-bound git service. Methods take the connection ID (or
 // remotefs.LocalID) and a folder inside the repository.
 type Service struct {
 	reg *sshconn.Registry
+	// fs reads files in the working tree.
+	fs *remotefs.Service
 }
 
 // NewService creates the git service.
-func NewService(reg *sshconn.Registry) *Service { return &Service{reg: reg} }
+func NewService(reg *sshconn.Registry) *Service {
+	return &Service{reg: reg, fs: remotefs.NewService(reg)}
+}
 
 // Status reports the branch and changed files of the repository containing dir.
 func (s *Service) Status(connID, dir string) (Status, error) {
@@ -161,6 +218,105 @@ func (s *Service) CreateBranch(connID, root, name string) error {
 		return err
 	}
 	return r.createBranch(name)
+}
+
+// Log lists the newest commits that lead to HEAD, at most limit of them.
+func (s *Service) Log(connID, root string, limit int) ([]Commit, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return nil, err
+	}
+	return r.log(limit)
+}
+
+// CommitFiles lists the files a commit changed. A merge is compared with its first parent:
+// what it brought into the branch.
+func (s *Service) CommitFiles(connID, root, hash string) ([]CommitFile, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return nil, err
+	}
+	return r.commitFiles(hash)
+}
+
+// CommitDiff reads a file that a commit changed, as CommitFiles listed it, before and after
+// the commit. Before means in the first parent.
+func (s *Service) CommitDiff(connID, root, hash string, file CommitFile) (FileDiff, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return FileDiff{}, err
+	}
+	return r.commitDiff(hash, file)
+}
+
+// ChangeDiff reads an uncommitted change to a file, as Status listed it: the staged one, from
+// the last commit to the index, or else the one not staged yet, from the index to the
+// working tree. root is the repository root.
+func (s *Service) ChangeDiff(connID, root string, file FileStatus, staged bool) (FileDiff, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return FileDiff{}, err
+	}
+	if file.Path == "" || strings.HasPrefix(file.Path, "/") || slices.Contains(strings.Split(file.Path, "/"), "..") {
+		return FileDiff{}, fmt.Errorf("invalid path %q", file.Path)
+	}
+	var d FileDiff
+	if staged {
+		if file.Index != "A" {
+			if _, err := r.query("rev-parse", "--quiet", "--verify", "HEAD"); err == nil {
+				before := file.Path
+				if file.OrigPath != "" {
+					before = file.OrigPath
+				}
+				if d.Original, err = r.blob("HEAD", before, &d); err != nil {
+					return FileDiff{}, err
+				}
+			}
+		}
+		if file.Index != "D" {
+			if d.Modified, err = r.blob("", file.Path, &d); err != nil {
+				return FileDiff{}, err
+			}
+		}
+	} else {
+		if file.Worktree != "?" {
+			if d.Original, err = r.blob("", file.Path, &d); err != nil {
+				return FileDiff{}, err
+			}
+		}
+		if file.Worktree != "D" {
+			fc, err := s.fs.ReadFile(connID, strings.TrimSuffix(root, "/")+"/"+file.Path)
+			if err != nil {
+				return FileDiff{}, err
+			}
+			d.Modified = fc.Content
+			d.Binary = d.Binary || fc.Binary
+			d.TooLarge = d.TooLarge || fc.TooLarge || fc.Size > maxDiffSize
+		}
+	}
+	if d.Binary || d.TooLarge {
+		d.Original, d.Modified = "", ""
+	}
+	return d, nil
+}
+
+// DeleteBranch deletes a local branch that is not checked out. Unless force is set, a branch
+// with commits that are on no other branch is kept, and NotMerged reported.
+func (s *Service) DeleteBranch(connID, root, name string, force bool) (DeletedBranch, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return DeletedBranch{}, err
+	}
+	return r.deleteBranch(name, force)
+}
+
+// DeleteRemoteBranch deletes a branch from its remote.
+func (s *Service) DeleteRemoteBranch(connID, root string, branch RemoteBranch) error {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return err
+	}
+	return r.deleteRemoteBranch(branch)
 }
 
 func (s *Service) repo(connID, dir string) (repo, error) {
@@ -429,4 +585,298 @@ func (r repo) createBranch(name string) error {
 		return fmt.Errorf("invalid branch name %q", name)
 	}
 	return r.action("", "checkout", "-b", name)
+}
+
+func (r repo) deleteBranch(name string, force bool) (DeletedBranch, error) {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return DeletedBranch{}, fmt.Errorf("invalid branch name %q", name)
+	}
+	// Looked up first: deleting the branch also deletes its settings.
+	remote := r.remoteBranchOf(name)
+
+	flag := "-d"
+	if force {
+		flag = "-D"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	// In English, to recognise the message.
+	_, err := r.run(ctx, []string{noPrompt, "LC_ALL=C"}, "", "-C", r.dir, "branch", flag, name)
+	var ge *gitError
+	if !force && errors.As(err, &ge) && strings.Contains(ge.output, "not fully merged") {
+		return DeletedBranch{NotMerged: true}, nil
+	}
+	if err != nil {
+		return DeletedBranch{}, err
+	}
+	if remote != nil && !r.remoteHas(*remote) {
+		remote = nil
+	}
+	return DeletedBranch{Remote: remote}, nil
+}
+
+// remoteBranchOf returns the remote branch a local one tracks or, without that, the one of
+// the same name it was probably pushed to or came from. Nil if there is none.
+func (r repo) remoteBranchOf(name string) *RemoteBranch {
+	remote, _ := r.query("config", "branch."+name+".remote")
+	merge, _ := r.query("config", "branch."+name+".merge")
+	remote, merge = strings.TrimSpace(remote), strings.TrimSpace(merge)
+	if remote != "" && remote != "." {
+		if short, ok := strings.CutPrefix(merge, "refs/heads/"); ok {
+			return &RemoteBranch{Remote: remote, Name: short}
+		}
+	}
+	out, err := r.query("remote")
+	if err != nil {
+		return nil
+	}
+	remotes := strings.Fields(out)
+	// origin first
+	slices.SortStableFunc(remotes, func(a, b string) int {
+		return boolInt(b == "origin") - boolInt(a == "origin")
+	})
+	for _, remote := range remotes {
+		if r.hasTrackingRef(RemoteBranch{remote, name}) {
+			return &RemoteBranch{Remote: remote, Name: name}
+		}
+	}
+	return nil
+}
+
+// remoteHas asks the remote whether it still has a branch. If it can't be asked, e.g.
+// offline, the answer is what the last fetch found.
+func (r repo) remoteHas(b RemoteBranch) bool {
+	_, err := r.query("ls-remote", "--exit-code", "--heads", b.Remote, "refs/heads/"+b.Name)
+	var ge *gitError
+	switch {
+	case err == nil:
+		return true
+	case errors.As(err, &ge) && ge.code == 2: // nothing matched
+		return false
+	}
+	return r.hasTrackingRef(b)
+}
+
+func (r repo) hasTrackingRef(b RemoteBranch) bool {
+	_, err := r.query("rev-parse", "--quiet", "--verify", "refs/remotes/"+b.Remote+"/"+b.Name)
+	return err == nil
+}
+
+func (r repo) deleteRemoteBranch(b RemoteBranch) error {
+	if b.Remote == "" || b.Name == "" || strings.HasPrefix(b.Remote, "-") || strings.HasPrefix(b.Name, "-") {
+		return fmt.Errorf("invalid remote branch %s/%s", b.Remote, b.Name)
+	}
+	return r.action("", "push", b.Remote, "--delete", "refs/heads/"+b.Name)
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// logFormat has logFields fields. With -z, fields and commits are all separated by NUL, the
+// one character a commit message can't contain.
+const (
+	logFormat = "%H%x00%h%x00%an%x00%ae%x00%at%x00%D%x00%s%x00%b"
+	logFields = 8
+)
+
+func (r repo) log(limit int) ([]Commit, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("invalid limit %d", limit)
+	}
+	// Before the first commit there is no history, and git log fails.
+	if _, err := r.query("rev-parse", "--quiet", "--verify", "HEAD"); err != nil {
+		return []Commit{}, nil
+	}
+	out, err := r.query("log", "-z", "--format="+logFormat, "--decorate=short", "-n", strconv.Itoa(limit), "HEAD", "--")
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+func parseLog(out string) ([]Commit, error) {
+	commits := []Commit{}
+	out = strings.TrimSuffix(out, "\x00")
+	if out == "" {
+		return commits, nil
+	}
+	f := strings.Split(out, "\x00")
+	if len(f)%logFields != 0 {
+		return nil, fmt.Errorf("unexpected git log output: %q", out[:min(len(out), 200)])
+	}
+	for ; len(f) > 0; f = f[logFields:] {
+		t, _ := strconv.ParseInt(f[4], 10, 64)
+		refs := []string{}
+		if f[5] != "" {
+			refs = strings.Split(f[5], ", ")
+		}
+		commits = append(commits, Commit{
+			Hash: f[0], ShortHash: f[1], Author: f[2], Email: f[3], Time: t,
+			Refs: refs, Subject: f[6], Body: strings.TrimSpace(f[7]),
+		})
+	}
+	return commits, nil
+}
+
+func (r repo) commitFiles(hash string) ([]CommitFile, error) {
+	if !isHash(hash) {
+		return nil, fmt.Errorf("invalid commit %q", hash)
+	}
+	out, err := r.query("rev-list", "--parents", "-n", "1", hash, "--")
+	if err != nil {
+		return nil, err
+	}
+	// The commit, then its parents. The first commit is compared with nothing.
+	trees := []string{"--root", hash}
+	if f := strings.Fields(out); len(f) > 1 {
+		trees = []string{f[1], hash}
+	}
+	diff := func(format string) (string, error) {
+		return r.query(append([]string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", format}, trees...)...)
+	}
+	names, err := diff("--name-status")
+	if err != nil {
+		return nil, err
+	}
+	files, err := parseNameStatus(names)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := diff("--numstat")
+	if err != nil {
+		return nil, err
+	}
+	addCounts(files, counts)
+	return files, nil
+}
+
+func isHash(s string) bool {
+	if len(s) < 4 || len(s) > 64 {
+		return false
+	}
+	for _, c := range s {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
+// parseNameStatus reads `git diff-tree --name-status -z`: "M\0path\0", or "R100\0old\0new\0".
+func parseNameStatus(out string) ([]CommitFile, error) {
+	files := []CommitFile{}
+	f := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for i := 0; i < len(f) && f[i] != ""; {
+		status := f[i][:1]
+		n := 1
+		if status == "R" || status == "C" {
+			n = 2
+		}
+		if i+n >= len(f) {
+			return nil, fmt.Errorf("unexpected git diff-tree output: %q", out[:min(len(out), 200)])
+		}
+		file := CommitFile{Status: status, Path: f[i+n]}
+		if n == 2 {
+			file.OrigPath = f[i+1]
+		}
+		files = append(files, file)
+		i += n + 1
+	}
+	return files, nil
+}
+
+// addCounts reads `git diff-tree --numstat -z` into files, which list the same changes in
+// the same order: "1\t2\tpath\0", or "1\t2\t\0old\0new\0" for a rename; "-" for binary.
+func addCounts(files []CommitFile, out string) {
+	f := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for i, n := 0, 0; i < len(f) && n < len(files); n++ {
+		parts := strings.SplitN(f[i], "\t", 3)
+		if len(parts) != 3 {
+			return
+		}
+		path := parts[2]
+		i++
+		if path == "" && i+1 < len(f) { // renamed: the old path, then the new one
+			path = f[i+1]
+			i += 2
+		}
+		if path != files[n].Path {
+			return
+		}
+		files[n].Added, files[n].Deleted = count(parts[0]), count(parts[1])
+	}
+}
+
+func count(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+func (r repo) commitDiff(hash string, file CommitFile) (FileDiff, error) {
+	if !isHash(hash) {
+		return FileDiff{}, fmt.Errorf("invalid commit %q", hash)
+	}
+	if file.Path == "" {
+		return FileDiff{}, errors.New("no file given")
+	}
+	var d FileDiff
+	if file.Status != "D" {
+		text, err := r.blob(hash, file.Path, &d)
+		if err != nil {
+			return FileDiff{}, err
+		}
+		d.Modified = text
+	}
+	if file.Status != "A" {
+		out, err := r.query("rev-list", "--parents", "-n", "1", hash, "--")
+		if err != nil {
+			return FileDiff{}, err
+		}
+		if f := strings.Fields(out); len(f) > 1 {
+			before := file.Path
+			if file.OrigPath != "" {
+				before = file.OrigPath
+			}
+			text, err := r.blob(f[1], before, &d)
+			if err != nil {
+				return FileDiff{}, err
+			}
+			d.Original = text
+		}
+	}
+	if d.Binary || d.TooLarge {
+		d.Original, d.Modified = "", ""
+	}
+	return d, nil
+}
+
+// blob reads a file as it is in a commit, or in the index if rev is empty, and notes in d if
+// it can't be shown as text.
+func (r repo) blob(rev, path string, d *FileDiff) (string, error) {
+	object := rev + ":" + path
+	size, err := r.query("cat-file", "-s", object)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := strconv.Atoi(strings.TrimSpace(size)); n > maxDiffSize {
+		d.TooLarge = true
+		return "", nil
+	}
+	text, err := r.query("cat-file", "blob", object)
+	if err != nil {
+		return "", err
+	}
+	// As git decides: a NUL near the start means binary.
+	if strings.Contains(text[:min(len(text), 8000)], "\x00") {
+		d.Binary = true
+		return "", nil
+	}
+	return text, nil
 }

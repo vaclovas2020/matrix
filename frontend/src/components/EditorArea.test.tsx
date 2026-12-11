@@ -2,12 +2,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Term } from "../api";
+import { FS, Git, Term, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
-import { useApp } from "../store";
+import { useGit } from "../git";
+import { diffKey, openDiff, useApp } from "../store";
 import * as terminals from "../terminals";
-import { openFileTab, remote, target, termTab } from "../test/fixtures";
+import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { EditorArea } from "./EditorArea";
 
 vi.mock("../monaco-setup", async () => {
@@ -15,7 +16,9 @@ vi.mock("../monaco-setup", async () => {
   // The minimap and the scrollbar's ruler are painted on canvases, which jsdom doesn't have.
   const create: typeof real.editor.create = (host, options) =>
     real.editor.create(host, { ...options, minimap: { enabled: false }, overviewRulerLanes: 0 });
-  return { monaco: { ...real, editor: { ...real.editor, create } } };
+  const createDiffEditor: typeof real.editor.createDiffEditor = (host, options) =>
+    real.editor.createDiffEditor(host, { ...options, renderOverviewRuler: false, overviewRulerLanes: 0 });
+  return { monaco: { ...real, editor: { ...real.editor, create, createDiffEditor } } };
 });
 vi.mock("../terminals");
 
@@ -98,4 +101,102 @@ it.each([
   useApp.setState({ files: [], active: null, ...over });
   render(<EditorArea />);
   expect(screen.getByText(text)).toBeInTheDocument();
+});
+
+describe("diffs", () => {
+  let n = 0;
+  /** Opens a diff tab of a new commit, so that nothing is left from other tests. */
+  const show = (result: Partial<FileDiff> | Error, file = { path: "src/app.ts", origPath: "", status: "M" }) => {
+    const hash = String(++n).padStart(40, "0");
+    const diff: FileDiff = { original: "", modified: "", binary: false, tooLarge: false, ...result };
+    if (result instanceof Error) vi.mocked(Git.CommitDiff).mockRejectedValue(result);
+    else vi.mocked(Git.CommitDiff).mockResolvedValue(diff);
+    act(() => openDiff({ root: "/repo", file, commit: { hash, shortHash: hash.slice(-7), subject: "Fix the bug" }, staged: false }));
+    return { hash, key: diffKey(hash, file.path) };
+  };
+  const diffEditor = () => monaco.editor.getDiffEditors()[0];
+
+  it("compares the file before and after the commit", async () => {
+    render(<EditorArea />);
+    const { hash, key } = show({ original: "old\n", modified: "new\n" });
+    expect(Git.CommitDiff).toHaveBeenCalledWith("c1", "/repo", hash, expect.objectContaining({ path: "src/app.ts" }));
+    await vi.waitFor(() => expect(diffEditor().getModel()?.modified.getValue()).toBe("new\n"));
+    const model = diffEditor().getModel()!;
+    expect(model.original.getValue()).toBe("old\n");
+    // Named after the file, for Monaco to pick its language.
+    expect(model.modified.uri.path).toBe(`/${hash}/modified/src/app.ts`);
+    expect(screen.getByText("src/app.ts")).toBeInTheDocument();
+    expect(screen.getByText("Fix the bug")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+
+    // Back to a file, and to the diff again without reading it again.
+    await userEvent.click(screen.getByText("a.txt"));
+    expect(monaco.editor.getDiffEditors()).toHaveLength(0);
+    expect(editor().getValue()).toBe("first\nfile");
+    act(() => useApp.setState({ active: key }));
+    await vi.waitFor(() => expect(diffEditor().getModel()?.original.getValue()).toBe("old\n"));
+    expect(Git.CommitDiff).toHaveBeenCalledOnce();
+  });
+
+  it("shows changes inline or side by side, as last chosen", async () => {
+    render(<EditorArea />);
+    show({ original: "a", modified: "b" });
+    await userEvent.click(await screen.findByRole("button", { name: "Inline" }));
+    expect(screen.getByRole("button", { name: "Side by Side" })).toBeInTheDocument();
+    expect(localStorage.getItem("matrix.diffInline")).toBe("1");
+  });
+
+  it("shows the old name of a renamed file, and opens the file as it is now", async () => {
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("now"));
+    render(<EditorArea />);
+    show({ original: "x", modified: "x" }, { path: "lib/new.go", origPath: "lib/old.go", status: "R" });
+    expect(screen.getByText("lib/old.go → lib/new.go")).toBeInTheDocument();
+    await vi.waitFor(() => expect(diffEditor().getModel()?.original.uri.path).toMatch(/\/original\/lib\/old\.go$/));
+    await userEvent.click(screen.getByRole("button", { name: "Open File" }));
+    await vi.waitFor(() => expect(useApp.getState().active).toBe("/repo/lib/new.go"));
+  });
+
+  it("says why there is nothing to compare", async () => {
+    render(<EditorArea />);
+    show({ binary: true });
+    expect(await screen.findByText("This is a binary file, with no text to compare.")).toBeInTheDocument();
+    show(new Error("fatal: bad object"));
+    expect(await screen.findByText("fatal: bad object")).toBeInTheDocument();
+  });
+
+  it("forgets the diff when its tab closes", async () => {
+    render(<EditorArea />);
+    const { key } = show({ original: "old", modified: "new" });
+    await vi.waitFor(() => expect(diffEditor().getModel()).not.toBeNull());
+    const uris = Object.values(diffEditor().getModel()!).map((m: monaco.editor.ITextModel) => m.uri.toString());
+    await userEvent.click(screen.getAllByTitle("Close (⌘W)")[2]);
+    expect(useApp.getState().diffs.find((d) => d.key === key)).toBeUndefined();
+    await vi.waitFor(() => expect(monaco.editor.getModels().map((m) => m.uri.toString())).not.toContain(uris[0]));
+    expect(monaco.editor.getDiffEditors()).toHaveLength(0);
+  });
+
+  it("compares changes not committed yet, and reads them again when the status changes", async () => {
+    useGit.setState({ status: gitStatus({ files: [change("notes.md", { worktree: "?" })] }) });
+    vi.mocked(Git.ChangeDiff).mockResolvedValue({ original: "", modified: "draft", binary: false, tooLarge: false });
+    render(<EditorArea />);
+    act(() => openDiff({ root: "/repo", file: { path: "notes.md", origPath: "", status: "?" }, commit: null, staged: false }));
+    expect(screen.getByText("Changes: staged ↔ working tree")).toBeInTheDocument();
+    expect(screen.getByText("changes")).toBeInTheDocument(); // in the tab
+    await vi.waitFor(() => expect(diffEditor().getModel()?.modified.getValue()).toBe("draft"));
+    expect(Git.ChangeDiff).toHaveBeenCalledWith(
+      "c1",
+      "/repo",
+      { path: "notes.md", origPath: "", index: "", worktree: "?", conflict: false },
+      false,
+    );
+    const model = diffEditor().getModel()!.modified;
+
+    // Staged and changed again: the same models, with what is there now.
+    vi.mocked(Git.ChangeDiff).mockResolvedValue({ original: "draft", modified: "final", binary: false, tooLarge: false });
+    act(() => useGit.setState({ status: gitStatus({ files: [change("notes.md", { index: "A", worktree: "M" })] }) }));
+    await vi.waitFor(() => expect(model.getValue()).toBe("final"));
+    expect(diffEditor().getModel()!.original.getValue()).toBe("draft");
+    expect(diffEditor().getModel()!.modified).toBe(model);
+    expect(Git.ChangeDiff).toHaveBeenLastCalledWith("c1", "/repo", expect.objectContaining({ worktree: "M" }), false);
+  });
 });

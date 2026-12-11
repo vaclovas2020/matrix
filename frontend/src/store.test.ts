@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, Term } from "./api";
 import * as buffers from "./buffers";
+import * as diffs from "./diffs";
 import * as store from "./store";
 import * as terminals from "./terminals";
 import { content, openFileTab, remote, target, termTab } from "./test/fixtures";
 
 vi.mock("./buffers");
+vi.mock("./diffs");
 vi.mock("./terminals");
 
 const { useApp } = store;
@@ -262,4 +264,48 @@ it("selecting the current sidebar view again hides the sidebar", () => {
   expect(state().sidebarOpen).toBe(false);
   store.selectSidebarView("git");
   expect(state().sidebarOpen).toBe(true);
+});
+
+describe("diffs", () => {
+  const diff = (path: string, hash = "a".repeat(40)) => ({
+    root: "/repo",
+    file: { path, origPath: "", status: "M" },
+    commit: { hash, shortHash: hash.slice(0, 7), subject: "Change things" },
+    staged: false,
+  });
+  const keyA = store.diffKey("a".repeat(40), "a.ts");
+  const keyB = store.diffKey("a".repeat(40), "b.ts");
+
+  it("opens a tab once, after the files, and makes it current", () => {
+    useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });
+    store.openDiff(diff("a.ts"));
+    store.openDiff(diff("b.ts"));
+    store.openDiff(diff("a.ts"));
+    expect(state().diffs.map((d) => d.key)).toEqual([keyA, keyB]);
+    expect(state().active).toBe(keyA);
+    // The same file in another commit is another tab, and so are its changes not committed yet.
+    store.openDiff(diff("a.ts", "b".repeat(40)));
+    store.openDiff({ ...diff("a.ts"), commit: null, staged: true });
+    store.openDiff({ ...diff("a.ts"), commit: null, staged: false });
+    expect(state().diffs.map((d) => d.key)).toEqual([keyA, keyB, `diff:${"b".repeat(40)}:a.ts`, "diff:staged:a.ts", "diff:changes:a.ts"]);
+  });
+
+  it("closes, forgetting the diff and showing the next tab", () => {
+    store.openDiff(diff("a.ts"));
+    store.openDiff(diff("b.ts"));
+    useApp.setState({ active: keyA });
+    store.closeActiveTab();
+    expect(diffs.dispose).toHaveBeenCalledWith(keyA);
+    expect(state()).toMatchObject({ active: keyB, diffs: [{ key: keyB }] });
+    store.closeDiff(keyB);
+    expect(state()).toMatchObject({ active: null, diffs: [] });
+  });
+
+  it("closes them all when the workspace closes", async () => {
+    store.openDiff(diff("a.ts"));
+    store.openDiff(diff("b.ts"));
+    expect(await store.disconnect()).toBe(true);
+    expect(state()).toMatchObject({ diffs: [], active: null });
+    expect(vi.mocked(diffs.dispose).mock.calls).toEqual([[keyA], [keyB]]);
+  });
 });

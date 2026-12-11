@@ -8,6 +8,7 @@ export interface Target {
   port: number;
 }
 import * as buffers from "./buffers";
+import * as diffs from "./diffs";
 import * as terminals from "./terminals";
 
 /** Stands in for an SSH connection when a folder on this Mac is open (id = LocalID in Go). */
@@ -35,12 +36,31 @@ export interface TermTab {
   place: TermPlace;
 }
 
+/** How a file changed, shown in the main area: in a commit, or not committed yet. */
+export interface DiffTab {
+  key: string;
+  /** Root of the repository. */
+  root: string;
+  /** Relative to the root. origPath is set if the file was renamed. status is git's one-letter code. */
+  file: { path: string; origPath: string; status: string };
+  /** The commit that made the change; null for a change not committed yet. */
+  commit: { hash: string; shortHash: string; subject: string } | null;
+  /** For a change not committed yet: whether it is the staged one, or the one in the working tree. */
+  staged: boolean;
+}
+
 export type SidebarView = "files" | "git";
 
 export type TermPlace = "panel" | "editor";
 
 /** Key of a terminal's tab in the main area. File tabs use their path, which starts with "/". */
 export const termKey = (id: string) => `term:${id}`;
+
+/** Key of a diff's tab in the main area. source is the commit's hash, or "staged" or "changes". */
+export const diffKey = (source: string, path: string) => `diff:${source}:${path}`;
+
+/** What diffKey() takes as the source of a diff. */
+export const diffSource = (d: Pick<DiffTab, "commit" | "staged">) => d.commit?.hash ?? (d.staged ? "staged" : "changes");
 
 export interface DialogButton {
   id: string;
@@ -58,7 +78,8 @@ interface State {
   target: Target | null;
   root: string | null;
   files: OpenFile[];
-  /** Current tab of the main area: a file path, or termKey(id) for a terminal shown there. */
+  diffs: DiffTab[];
+  /** Current tab of the main area: a file path, diffKey() of a diff, or termKey(id) of a terminal shown there. */
   active: string | null;
   terms: TermTab[];
   /** Current tab of the terminal panel. */
@@ -84,6 +105,7 @@ export const useApp = create<State>(() => ({
   target: null,
   root: null,
   files: [],
+  diffs: [],
   active: null,
   terms: [],
   activeTerm: null,
@@ -107,9 +129,10 @@ export const remoteConn = (s: State) => (isLocal(s.conn) ? null : s.conn);
 
 const inPlace = (terms: TermTab[], place: TermPlace) => terms.filter((t) => t.place === place);
 
-/** Tabs of the main area in display order: files, then terminals. */
-const mainTabs = (s: Pick<State, "files" | "terms">) => [
+/** Tabs of the main area in display order: files, diffs, then terminals. */
+const mainTabs = (s: Pick<State, "files" | "diffs" | "terms">) => [
   ...s.files.map((f) => f.path),
+  ...s.diffs.map((d) => d.key),
   ...inPlace(s.terms, "editor").map((t) => termKey(t.id)),
 ];
 
@@ -215,11 +238,13 @@ export async function disconnect(): Promise<boolean> {
   if (!conn && !root) return true;
   if (!(await confirmDiscardAll())) return false;
   for (const f of get().files) buffers.dispose(f.path);
+  for (const d of get().diffs) diffs.dispose(d.key);
   for (const t of get().terms.filter((t) => t.kind === "remote")) closeTerminal(t.id);
   set((s) => ({
     files: [],
+    diffs: [],
     // Local terminals in the main area stay open.
-    active: nextTab(mainTabs(s), mainTabs({ files: [], terms: s.terms }), s.active),
+    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms }), s.active),
     root: null,
     conn: null,
     target: null,
@@ -395,7 +420,7 @@ export async function closeFile(path: string) {
   buffers.dispose(path);
   set((s) => {
     const files = s.files.filter((f) => f.path !== path);
-    return { files, active: nextTab(mainTabs(s), mainTabs({ files, terms: s.terms }), s.active) };
+    return { files, active: nextTab(mainTabs(s), mainTabs({ ...s, files }), s.active) };
   });
 }
 
@@ -418,7 +443,7 @@ export function fileDeleted(path: string) {
   for (const f of get().files) if (gone(f.path)) buffers.dispose(f.path);
   set((s) => {
     const files = s.files.filter((f) => !gone(f.path));
-    return { files, active: nextTab(mainTabs(s), mainTabs({ files, terms: s.terms }), s.active) };
+    return { files, active: nextTab(mainTabs(s), mainTabs({ ...s, files }), s.active) };
   });
 }
 
@@ -514,7 +539,7 @@ function withTerms(s: State, terms: TermTab[]) {
   const ids = (list: TermTab[]) => inPlace(list, "panel").map((t) => t.id);
   return {
     terms,
-    active: nextTab(mainTabs(s), mainTabs({ files: s.files, terms }), s.active),
+    active: nextTab(mainTabs(s), mainTabs({ ...s, terms }), s.active),
     activeTerm: nextTab(ids(s.terms), ids(terms), s.activeTerm),
     terminalOpen: ids(terms).length > 0 && s.terminalOpen,
   };
@@ -537,7 +562,24 @@ export function closeActiveTab() {
   if (!active) return;
   const term = terms.find((t) => termKey(t.id) === active);
   if (term) closeTerminal(term.id);
+  else if (get().diffs.some((d) => d.key === active)) closeDiff(active);
   else void closeFile(active);
+}
+
+// ---------- diffs ----------
+
+/** Shows how a file changed, in a tab of the main area. */
+export function openDiff(diff: Omit<DiffTab, "key">) {
+  const key = diffKey(diffSource(diff), diff.file.path);
+  set((s) => ({ diffs: s.diffs.some((d) => d.key === key) ? s.diffs : [...s.diffs, { ...diff, key }], active: key }));
+}
+
+export function closeDiff(key: string) {
+  diffs.dispose(key);
+  set((s) => {
+    const left = s.diffs.filter((d) => d.key !== key);
+    return { diffs: left, active: nextTab(mainTabs(s), mainTabs({ ...s, diffs: left }), s.active) };
+  });
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */

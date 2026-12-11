@@ -1,4 +1,4 @@
-import type { Branch, ConnectionInfo, Entry, FileContent, FileStatus, GitStatus } from "../api";
+import type { Branch, Commit, ConnectionInfo, Entry, FileContent, FileStatus, GitStatus } from "../api";
 import type { OpenFile, Target, TermTab } from "../store";
 
 export const target: Target = { host: "box", user: "me", port: 22 };
@@ -78,3 +78,15 @@ export function deferred() {
   });
   return { promise, resolve, reject };
 }
+
+export const commitEntry = (subject: string, over: Partial<Commit> = {}): Commit => ({
+  hash: `${subject}`.padEnd(40, "0"),
+  shortHash: subject.slice(0, 7),
+  author: "Ada",
+  email: "ada@example.com",
+  time: Math.floor(Date.now() / 1000) - 3600,
+  subject,
+  body: "",
+  refs: [],
+  ...over,
+});
