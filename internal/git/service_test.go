@@ -199,6 +199,100 @@ func TestBranches(t *testing.T) {
 	})
 }
 
+func TestTags(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, _ := clones(t, dir)
+		// An annotated tag from 2020, named so that sorting by name would put it last.
+		cmd := exec.Command("git", "tag", "-a", "-m", "old", "z-old")
+		cmd.Dir = work
+		cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE=2020-01-01T00:00:00Z")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("tag: %v\n%s", err, out)
+		}
+		commitFile(t, work, "two", "2")
+		git(t, work, "tag", "a-new")
+		// A branch with the same name as a tag, on another commit.
+		git(t, work, "branch", "z-old")
+
+		got, err := s.Branches(id, work)
+		must(t, err)
+		want := []Branch{{Name: "main", Default: true}, {Name: "z-old"}, {Name: "a-new", Tag: true}, {Name: "z-old", Tag: true}}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+
+		must(t, s.Switch(id, work, Branch{Name: "z-old", Tag: true}))
+		st := status(t, s, id, work)
+		if st.Branch != "" || st.Tag != "z-old" || st.Commit != git(t, work, "rev-parse", "--short", "refs/tags/z-old^{commit}") {
+			t.Fatalf("after switching to a tag: %+v", st)
+		}
+		// Detached, but not at a tag.
+		git(t, work, "checkout", "-q", "--detach", "main~0")
+		commitFile(t, work, "three", "3")
+		if st := status(t, s, id, work); st.Branch != "" || st.Tag != "" {
+			t.Fatalf("detached without a tag: %+v", st)
+		}
+		if err := s.Switch(id, work, Branch{Name: "-x", Tag: true}); err == nil {
+			t.Fatal("switched to an option")
+		}
+	})
+}
+
+func TestDeleteTag(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, other := clones(t, dir)
+		del := func(name string) DeletedTag {
+			t.Helper()
+			d, err := s.DeleteTag(id, work, name)
+			must(t, err)
+			if b, _ := s.Branches(id, work); slices.Contains(b, Branch{Name: name, Tag: true}) {
+				t.Fatalf("%s still listed: %v", name, b)
+			}
+			return d
+		}
+
+		// Never pushed: nothing on the remote to offer.
+		git(t, work, "tag", "local")
+		if d := del("local"); len(d.Remotes) != 0 {
+			t.Fatalf("deleting a local tag: %+v", d)
+		}
+
+		// Pushed: the remote still has it, until that is deleted too.
+		git(t, work, "tag", "v1")
+		git(t, work, "push", "-q", "origin", "v1")
+		d := del("v1")
+		if !slices.Equal(d.Remotes, []string{"origin"}) {
+			t.Fatalf("remotes = %v", d.Remotes)
+		}
+		must(t, s.DeleteRemoteTag(id, work, "origin", "v1"))
+		if out := git(t, other, "ls-remote", "--tags", "origin", "v1"); out != "" {
+			t.Fatalf("still on the remote: %q", out)
+		}
+
+		// Deleted on the remote by someone else: not offered.
+		git(t, work, "tag", "gone")
+		git(t, work, "push", "-q", "origin", "gone")
+		git(t, other, "push", "-q", "origin", ":refs/tags/gone")
+		if d := del("gone"); len(d.Remotes) != 0 {
+			t.Fatalf("offered a tag the remote no longer has: %+v", d)
+		}
+
+		if _, err := s.DeleteTag(id, work, "missing"); err == nil {
+			t.Fatal("deleted a tag that doesn't exist")
+		}
+		for _, name := range []string{"", "-d"} {
+			if _, err := s.DeleteTag(id, work, name); err == nil {
+				t.Fatalf("deleted tag %q", name)
+			}
+		}
+		for _, args := range [][2]string{{"origin", "--all"}, {"--all", "v1"}, {"", "v1"}} {
+			if err := s.DeleteRemoteTag(id, work, args[0], args[1]); err == nil {
+				t.Fatalf("accepted remote tag %q", args)
+			}
+		}
+	})
+}
+
 func TestLog(t *testing.T) {
 	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
 		git(t, dir, "init", "-q")

@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
 import { errMsg, type Branch } from "../api";
-import { canPullFrom, canPushTo, createBranch, deleteBranch, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
+import { canPullFrom, canPushTo, createBranch, deleteBranch, deleteTag, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
 import { toast, useApp } from "../store";
 import { Icon, inputClass } from "./ui";
 
-/** Status bar item with the current branch; opens a list to switch to another one or create it. */
+/** Status bar item with the current branch; opens a list to switch to another one or a tag, or create a branch. */
 export function BranchPicker() {
   const [open, setOpen] = useState(false);
   const connected = useApp((s) => !!s.conn);
@@ -12,12 +12,12 @@ export function BranchPicker() {
   const error = useGit((s) => s.error);
   const busy = useGit((s) => s.busy);
   if (error || !status?.repo) return null;
-  const name = status.branch || `${status.operation === "rebase" ? "Rebasing at" : "Detached at"} ${status.commit}`;
+  const name = status.branch || `${status.operation === "rebase" ? "Rebasing at" : "Detached at"} ${status.tag || status.commit}`;
   return (
     <div className="relative min-w-0">
       <button
         type="button"
-        title={`${name} — Switch branch`}
+        title={`${name} — Switch branch or tag`}
         aria-expanded={open}
         disabled={!connected || !!busy || !!status.operation}
         onClick={() => setOpen(!open)}
@@ -124,23 +124,26 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
   const typed = filter.trim();
   const newName = typed.replace(/\s+/g, "-");
   const matches = (branches ?? [])
-    .filter((b) => (b.remote || b.name !== current) && b.name.toLowerCase().includes(typed.toLowerCase()))
+    .filter((b) => (b.remote || b.tag || b.name !== current) && b.name.toLowerCase().includes(typed.toLowerCase()))
     .slice(0, 100);
-  const exists = newName === current || !!branches?.some((b) => !b.remote && b.name === newName);
+  const exists = newName === current || !!branches?.some((b) => !b.remote && !b.tag && b.name === newName);
   const items: {
     key: string;
     label: string;
-    icon: "branch" | "server" | "plus";
+    icon: "branch" | "server" | "tag" | "plus";
+    /** What the delete button calls it. */
+    kind?: "branch" | "tag";
     run: () => Promise<void>;
-    /** Set for local branches other than the default one, which can be deleted. */
+    /** Set for tags and for local branches other than the default one, which can be deleted. */
     remove?: () => Promise<void>;
   }[] = [
     ...matches.map((b) => ({
-      key: `${b.remote}:${b.name}`,
+      key: b.tag ? `tag:${b.name}` : `${b.remote}:${b.name}`,
       label: b.name,
-      icon: b.remote ? ("server" as const) : ("branch" as const),
+      icon: b.tag ? ("tag" as const) : b.remote ? ("server" as const) : ("branch" as const),
+      kind: b.tag ? ("tag" as const) : ("branch" as const),
       run: () => switchBranch(b),
-      remove: b.remote || b.default ? undefined : () => deleteBranch(b.name),
+      remove: b.tag ? () => deleteTag(b.name) : b.remote || b.default ? undefined : () => deleteBranch(b.name),
     })),
     ...(branches && newName && !exists
       ? [{ key: "new", label: `Create branch “${newName}”`, icon: "plus" as const, run: () => createBranch(newName) }]
@@ -210,8 +213,8 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
               {item.remove && (
                 <button
                   type="button"
-                  title={`Delete branch ${item.label}`}
-                  aria-label={`Delete branch ${item.label}`}
+                  title={`Delete ${item.kind} ${item.label}`}
+                  aria-label={`Delete ${item.kind} ${item.label}`}
                   className={`mr-1 shrink-0 rounded p-0.5 opacity-0 group-hover:opacity-70 hover:!opacity-100 focus-visible:opacity-100 ${
                     i === selected ? "opacity-70 hover:bg-white/20" : "hover:bg-hover"
                   }`}
