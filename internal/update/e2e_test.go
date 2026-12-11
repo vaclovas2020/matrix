@@ -16,8 +16,8 @@ import (
 
 type fakeHost struct{ events []string }
 
-func (h *fakeHost) Emit(name string, _ ...any) bool { h.events = append(h.events, name); return false }
-func (h *fakeHost) OnEvent(string, func(any)) func() { return func() {} }
+func (h *fakeHost) Emit(name string, _ ...any) bool                       { h.events = append(h.events, name); return false }
+func (h *fakeHost) OnEvent(string, func(any)) func()                      { return func() {} }
 func (h *fakeHost) OpenWindow(updater.WindowOptions) updater.WindowHandle { return nil }
 func (h *fakeHost) Quit()                                                 {}
 
