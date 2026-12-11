@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Git } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
-import { branch, gitStatus, remote } from "../test/fixtures";
-import { BranchPicker, PullButton, PushButton } from "./BranchPicker";
+import { branch, deferred, gitStatus, remote } from "../test/fixtures";
+import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 
 beforeEach(() => {
   useApp.setState({ ...useApp.getInitialState(), conn: remote, root: "/repo" }, true);
@@ -53,6 +53,52 @@ describe("BranchPicker", () => {
     expect(items()).toEqual(["fix"]);
   });
 
+  describe("updating from the remote", () => {
+    /** Keeps the fetch waiting until the test ends it. */
+    const holdFetch = () => {
+      const { promise, resolve, reject } = deferred();
+      vi.mocked(Git.Fetch).mockReturnValue(promise as ReturnType<typeof Git.Fetch>);
+      return { resolve, reject };
+    };
+
+    it("shows the known branches at once, then drops deleted ones", async () => {
+      const fetch = holdFetch();
+      await open();
+      expect(items()).toEqual(["feature", "fix", "origin/old"]);
+      vi.mocked(Git.Branches).mockResolvedValue([branch("main"), branch("feature"), branch("fix"), branch("origin/new", true)]);
+      fetch.resolve();
+      await vi.waitFor(() => expect(items()).toEqual(["feature", "fix", "origin/new"]));
+      expect(Git.Fetch).toHaveBeenCalledExactlyOnceWith("c1", "/repo");
+    });
+
+    it("keeps the same branch selected when others disappear", async () => {
+      const fetch = holdFetch();
+      const { user } = await open();
+      await user.keyboard("{ArrowDown}");
+      vi.mocked(Git.Branches).mockResolvedValue([branch("main"), branch("fix"), branch("zeta")]);
+      fetch.resolve();
+      await vi.waitFor(() => expect(items()).toEqual(["fix", "zeta"]));
+      await user.keyboard("{Enter}");
+      expect(Git.Switch).toHaveBeenCalledWith("c1", "/repo", branch("fix"));
+    });
+
+    it("stays usable offline", async () => {
+      const fetch = holdFetch();
+      const { user } = await open();
+      fetch.reject(new Error("could not resolve host"));
+      await user.click(screen.getByRole("button", { name: "feature" }));
+      expect(Git.Switch).toHaveBeenCalledWith("c1", "/repo", branch("feature"));
+      expect(useApp.getState().toast).toBeNull();
+    });
+
+    it("doesn't fetch without a remote", async () => {
+      useGit.setState({ status: gitStatus({ upstream: "", hasRemote: false }) });
+      await open();
+      await vi.waitFor(() => expect(Git.Branches).toHaveBeenCalledTimes(2));
+      expect(Git.Fetch).not.toHaveBeenCalled();
+    });
+  });
+
   it("closes on Escape", async () => {
     const { user } = await open();
     await user.keyboard("{Escape}");
@@ -67,6 +113,25 @@ describe("BranchPicker", () => {
     useGit.setState({ status: gitStatus({ repo: false }) });
     rerender(<BranchPicker />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("FetchButton", () => {
+  it("fetches and shows that it's busy", async () => {
+    const { promise, resolve } = deferred();
+    vi.mocked(Git.Fetch).mockReturnValue(promise as ReturnType<typeof Git.Fetch>);
+    render(<FetchButton />);
+    await userEvent.click(screen.getByRole("button", { name: "Fetch from the remote" }));
+    expect(Git.Fetch).toHaveBeenCalledWith("c1", "/repo");
+    expect(screen.getByRole("button", { name: "Fetching…" })).toBeDisabled();
+    resolve();
+    expect(await screen.findByRole("button", { name: "Fetch from the remote" })).toBeEnabled();
+    expect(useApp.getState().toast?.text).toBe("Fetched");
+  });
+
+  it("is hidden without a remote", () => {
+    useGit.setState({ status: gitStatus({ upstream: "", hasRemote: false }) });
+    expect(render(<FetchButton />).container).toBeEmptyDOMElement();
   });
 });
 

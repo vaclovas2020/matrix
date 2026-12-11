@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Git } from "./api";
 import * as git from "./git";
 import { useApp } from "./store";
-import { change, gitStatus, openFileTab, remote } from "./test/fixtures";
+import { change, deferred, gitStatus, openFileTab, remote } from "./test/fixtures";
 
 vi.mock("./buffers");
 vi.mock("./terminals");
@@ -99,6 +99,32 @@ describe("commit", () => {
     d.resolve("cancel");
     await committing;
     expect(Git.Commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetching", () => {
+  it("shows why it failed", async () => {
+    vi.mocked(Git.Fetch).mockRejectedValue(new Error("could not resolve host"));
+    await git.fetchRemote();
+    expect(await dialog()).toMatchObject({ title: "Fetch failed", detail: "could not resolve host" });
+    expect(useApp.getState().toast).toBeNull();
+  });
+
+  it.each([
+    ["pulling", git.pull, Git.Pull],
+    ["pushing", git.push, Git.Push],
+  ])("%s waits for a fetch in the background", async (_name, action, call) => {
+    const { promise, reject } = deferred();
+    vi.mocked(Git.Fetch).mockReturnValue(promise as ReturnType<typeof Git.Fetch>);
+    const updating = git.updateBranches().catch(() => "failed");
+    const acting = action();
+    await vi.waitFor(() => expect(useGit.getState().busy).not.toBeNull());
+    expect(call).not.toHaveBeenCalled();
+    // Also goes on if the fetch fails.
+    reject(new Error("offline"));
+    await acting;
+    expect(call).toHaveBeenCalledWith("c1", "/repo");
+    expect(await updating).toBe("failed");
   });
 });
 

@@ -38,6 +38,14 @@ export function CreateBranch(connID: string, root: string, name: string): $Cance
 }
 
 /**
+ * Fetch updates what is known about the branches of every remote, and forgets those that
+ * were deleted there. Local branches and files are not touched.
+ */
+export function Fetch(connID: string, root: string): $CancellablePromise<void> {
+    return $Call.ByID(1450174381, connID, root);
+}
+
+/**
  * Pull fetches and integrates the upstream branch.
  */
 export function Pull(connID: string, root: string): $CancellablePromise<void> {
