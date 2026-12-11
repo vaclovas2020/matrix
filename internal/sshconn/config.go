@@ -46,8 +46,11 @@ func expandHome(p string) string {
 	return p
 }
 
-func loadUserConfig() *ssh_config.Config {
-	f, err := os.Open(filepath.Join(homeDir(), ".ssh", "config"))
+// systemConfigPath is OpenSSH's system-wide client config, which applies after the user's.
+var systemConfigPath = "/etc/ssh/ssh_config"
+
+func loadConfig(path string) *ssh_config.Config {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -59,9 +62,47 @@ func loadUserConfig() *ssh_config.Config {
 	return cfg
 }
 
+func loadUserConfig() *ssh_config.Config {
+	return loadConfig(filepath.Join(homeDir(), ".ssh", "config"))
+}
+
+// sshConfig is the user's ~/.ssh/config followed by the system config. The
+// first file that sets a key wins, as in OpenSSH.
+type sshConfig []*ssh_config.Config
+
+// loadSSHConfig reads the config files afresh, so edits apply without a restart.
+func loadSSHConfig() sshConfig {
+	return sshConfig{loadUserConfig(), loadConfig(systemConfigPath)}
+}
+
+func (c sshConfig) get(host, key string) string {
+	for _, cfg := range c {
+		if cfg == nil {
+			continue
+		}
+		if v, err := cfg.Get(host, key); err == nil && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func (c sshConfig) getAll(host, key string) []string {
+	for _, cfg := range c {
+		if cfg == nil {
+			continue
+		}
+		if v, err := cfg.GetAll(host, key); err == nil && len(v) > 0 {
+			return v
+		}
+	}
+	return nil
+}
+
 // listHosts returns concrete (non-wildcard) Host aliases from ~/.ssh/config.
 func listHosts() []Host {
-	cfg := loadUserConfig()
+	all := loadSSHConfig()
+	cfg := all[0]
 	if cfg == nil {
 		return []Host{}
 	}
@@ -74,7 +115,7 @@ func listHosts() []Host {
 				continue
 			}
 			seen[alias] = true
-			r := resolve(alias, "", 0)
+			r := all.resolve(alias, "", 0)
 			hosts = append(hosts, Host{Alias: alias, HostName: r.hostName, User: r.user, Port: r.port})
 		}
 	}
@@ -87,7 +128,11 @@ func listHosts() []Host {
 
 // resolve applies ~/.ssh/config to the given host; explicit user/port override config values.
 func resolve(host, userOverride string, portOverride int) resolved {
-	get := func(key string) string { return strings.TrimSpace(ssh_config.Get(host, key)) }
+	return loadSSHConfig().resolve(host, userOverride, portOverride)
+}
+
+func (c sshConfig) resolve(host, userOverride string, portOverride int) resolved {
+	get := func(key string) string { return c.get(host, key) }
 
 	r := resolved{alias: host, hostName: host, port: 22}
 	if hn := get("HostName"); hn != "" {
@@ -114,16 +159,13 @@ func resolve(host, userOverride string, portOverride int) resolved {
 		r.proxyJump = pj
 	}
 
-	// Explicit IdentityFile entries first (ssh_config returns a default when none are set),
-	// then the standard default key names.
+	// Explicit IdentityFile entries first, then the standard default key names.
 	var files []string
-	if all, err := ssh_config.GetAllStrict(host, "IdentityFile"); err == nil {
-		for _, f := range all {
-			f = strings.ReplaceAll(f, "%d", homeDir())
-			f = strings.ReplaceAll(f, "%h", r.hostName)
-			f = strings.ReplaceAll(f, "%r", r.user)
-			files = append(files, expandHome(f))
-		}
+	for _, f := range c.getAll(host, "IdentityFile") {
+		f = strings.ReplaceAll(f, "%d", homeDir())
+		f = strings.ReplaceAll(f, "%h", r.hostName)
+		f = strings.ReplaceAll(f, "%r", r.user)
+		files = append(files, expandHome(f))
 	}
 	for _, name := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
 		files = append(files, filepath.Join(homeDir(), ".ssh", name))
