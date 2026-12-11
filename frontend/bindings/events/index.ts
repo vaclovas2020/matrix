@@ -33,3 +33,8 @@ export const TermData = "term:data";
  */
 export const TermExit = "term:exit";
 
+/**
+ * Name of the custom event "window:close-requested".
+ */
+export const WindowCloseRequested = "window:close-requested";
+

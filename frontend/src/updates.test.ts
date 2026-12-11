@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Updates } from "./api";
+import { Updates, Windows } from "./api";
 import { useApp } from "./store";
 import { openFileTab, termTab } from "./test/fixtures";
 import { emit } from "./test/wails-runtime";
@@ -88,6 +88,25 @@ describe("restarting", () => {
     second.resolve("cancel");
     await restarting;
     expect(Updates.Restart).not.toHaveBeenCalled();
+  });
+
+  it("waits until no other window has unsaved changes", async () => {
+    vi.mocked(Windows.UnsavedElsewhere).mockResolvedValue(true);
+    await restartToUpdate();
+    expect(state().dialog).toBeNull();
+    expect(state().toast).toMatchObject({ text: expect.stringContaining("Another Matrix window has unsaved changes"), error: true });
+    expect(Updates.Restart).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask about discarded changes again while quitting, unless the restart fails", async () => {
+    vi.mocked(Updates.Restart).mockRejectedValue(new Error("read-only"));
+    useApp.setState({ files: [openFileTab("/repo/a", { dirty: true })] });
+    vi.mocked(Windows.SetUnsaved).mockClear();
+    const restarting = restartToUpdate();
+    (await dialog()).resolve("restart");
+    (await vi.waitUntil(() => (state().dialog?.title === "Unsaved changes" ? state().dialog : null))).resolve("discard");
+    await restarting;
+    expect(vi.mocked(Windows.SetUnsaved).mock.calls).toEqual([[false], [true]]);
   });
 
   it("restarts, and says so if that fails", async () => {

@@ -20,6 +20,7 @@ declare module "@wailsio/runtime" {
             "ssh:hostkey": sshconn$0.HostKeyPrompt;
             "term:data": terminal$0.DataEvent;
             "term:exit": terminal$0.ExitEvent;
+            "window:close-requested": string;
         }
     }
 }
