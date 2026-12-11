@@ -15,7 +15,7 @@ interface GitState {
   message: string;
 }
 
-export type GitCommand = "stage" | "unstage" | "commit" | "pull" | "push" | "switch";
+export type GitCommand = "stage" | "unstage" | "commit" | "fetch" | "pull" | "push" | "switch";
 
 const initial: GitState = { status: null, error: null, busy: null, message: "" };
 
@@ -27,10 +27,14 @@ const get = useGit.getState;
 /** Identifies the latest status request or command, so that outdated results are dropped. */
 let latest = 0;
 
+/** The fetch that runs in the background while the branch picker is open (see updateBranches). */
+let updating: Promise<void> | null = null;
+
 // Another folder was opened: forget this repository.
 useApp.subscribe((s, prev) => {
   if (s.root === prev.root) return;
   latest++;
+  updating = null;
   set(initial, true);
 });
 
@@ -100,7 +104,7 @@ async function run(busy: GitCommand, title: string, command: (connId: string, ro
   }
   // A failed command can have changed files too, e.g. a pull that ended in a conflict.
   if (request === latest) {
-    if (busy !== "stage" && busy !== "unstage" && busy !== "push") {
+    if (busy === "commit" || busy === "pull" || busy === "switch") {
       await syncOpenFiles(status.root);
       refreshTree();
     }
@@ -167,14 +171,23 @@ export async function commit() {
   toast(`Committed${status.branch ? ` to ${status.branch}` : ""}`);
 }
 
+// These wait for a background fetch: two git commands that update the same remote branches
+// at once can fail.
+
+export async function fetchRemote() {
+  if (await run("fetch", "Fetch failed", (id, root) => settled().then(() => Git.Fetch(id, root)))) toast("Fetched");
+}
+
 export async function pull() {
   if (!(await offerSave("Pull"))) return;
-  if (await run("pull", "Pull failed", (id, root) => Git.Pull(id, root))) toast("Pulled");
+  if (await run("pull", "Pull failed", (id, root) => settled().then(() => Git.Pull(id, root)))) toast("Pulled");
 }
 
 export async function push() {
-  if (await run("push", "Push failed", (id, root) => Git.Push(id, root))) toast("Pushed");
+  if (await run("push", "Push failed", (id, root) => settled().then(() => Git.Push(id, root)))) toast("Pushed");
 }
+
+const settled = async () => updating?.catch(() => {});
 
 export async function switchBranch(branch: Branch) {
   if (!(await offerSave("Switch"))) return;
@@ -190,4 +203,25 @@ export async function listBranches(): Promise<Branch[]> {
   const { status } = get();
   if (!conn || !status?.repo) return [];
   return (await Git.Branches(conn.id, status.root)) ?? [];
+}
+
+/**
+ * Asks the remotes which branches they have now, and lists them again. Rejects if that
+ * didn't work, e.g. offline.
+ */
+export async function updateBranches(): Promise<Branch[]> {
+  const { conn } = useApp.getState();
+  const { status, busy } = get();
+  if (conn && status?.repo && status.hasRemote && !busy) {
+    if (!updating) {
+      const fetching: Promise<void> = Git.Fetch(conn.id, status.root).finally(() => {
+        // Another folder may have been opened, with a fetch of its own.
+        if (updating === fetching) updating = null;
+      });
+      updating = fetching;
+    }
+    await updating;
+    void refreshStatus(); // commits to pull may have turned up
+  }
+  return listBranches();
 }

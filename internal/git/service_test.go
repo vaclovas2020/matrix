@@ -173,6 +173,56 @@ func TestBranches(t *testing.T) {
 	})
 }
 
+func TestFetchAndPullForgetDeletedBranches(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, other := clones(t, dir)
+		expect := func(want ...Branch) {
+			t.Helper()
+			got, err := s.Branches(id, work)
+			must(t, err)
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		}
+		main, topic := Branch{"main", false}, Branch{"origin/topic", true}
+
+		git(t, other, "push", "-q", "origin", "HEAD:topic")
+		commitFile(t, other, "theirs", "1")
+		git(t, other, "push", "-q")
+		must(t, s.Fetch(id, work))
+		expect(main, topic)
+		// Fetching only tells that there is something to pull.
+		if st := status(t, s, id, work); st.Behind != 1 {
+			t.Fatalf("after fetching: %+v", st)
+		}
+		if _, err := os.Stat(filepath.Join(work, "theirs")); err == nil {
+			t.Fatal("fetching changed the files")
+		}
+
+		git(t, other, "push", "-q", "origin", ":topic")
+		expect(main, topic)
+		must(t, s.Fetch(id, work))
+		expect(main)
+
+		git(t, other, "push", "-q", "origin", "HEAD:topic")
+		must(t, s.Fetch(id, work))
+		// A local branch stays when the one it came from is deleted.
+		git(t, work, "branch", "-q", "kept", "origin/topic")
+		git(t, other, "push", "-q", "origin", ":topic")
+		must(t, s.Pull(id, work))
+		got, err := s.Branches(id, work)
+		must(t, err)
+		if len(got) != 2 || slices.Contains(got, topic) {
+			t.Fatalf("after pulling: %v", got)
+		}
+
+		git(t, work, "remote", "set-url", "origin", filepath.Join(dir, "missing.git"))
+		if err := s.Fetch(id, work); err == nil {
+			t.Fatal("fetched from a remote that doesn't exist")
+		}
+	})
+}
+
 func TestPullAndPush(t *testing.T) {
 	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
 		work, other := clones(t, dir)

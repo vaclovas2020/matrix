@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { errMsg, type Branch } from "../api";
-import { canPullFrom, canPushTo, createBranch, listBranches, pull, push, switchBranch, useGit } from "../git";
+import { canPullFrom, canPushTo, createBranch, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
 import { toast, useApp } from "../store";
 import { Icon, inputClass } from "./ui";
 
@@ -28,6 +28,28 @@ export function BranchPicker() {
       </button>
       {open && <BranchMenu current={status.branch} onClose={() => setOpen(false)} />}
     </div>
+  );
+}
+
+/** Status bar button that asks the remote for new commits and branches, without changing any files. */
+export function FetchButton() {
+  const connected = useApp((s) => !!s.conn);
+  const status = useGit((s) => s.status);
+  const error = useGit((s) => s.error);
+  const busy = useGit((s) => s.busy);
+  if (error || !status?.repo || !status.hasRemote) return null;
+  const title = busy === "fetch" ? "Fetching…" : "Fetch from the remote";
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      disabled={!connected || !!busy}
+      onClick={() => void fetchRemote()}
+      className="flex shrink-0 items-center px-1 enabled:hover:opacity-80 disabled:opacity-60"
+    >
+      <Icon name="refresh" className={`size-3.5 ${busy === "fetch" ? "animate-spin" : ""}`} />
+    </button>
   );
 }
 
@@ -80,11 +102,17 @@ export function PushButton() {
 function BranchMenu({ current, onClose }: { current: string; onClose: () => void }) {
   const [branches, setBranches] = useState<Branch[] | null>(null);
   const [filter, setFilter] = useState("");
-  const [index, setIndex] = useState(0);
+  /** Key of the selected item, so that it stays selected when the list changes. Null = the first one. */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   useEffect(() => {
+    // Show what is known right away, then what the remote has now.
     listBranches()
-      .then(setBranches)
+      .then((known) => {
+        setBranches(known);
+        // Offline or without access, what is known has to do. The Fetch button tells why.
+        return updateBranches().then(setBranches, () => {});
+      })
       .catch((e) => {
         toast(errMsg(e), true);
         onClose();
@@ -109,7 +137,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
       ? [{ key: "new", label: `Create branch “${newName}”`, icon: "plus" as const, run: () => createBranch(newName) }]
       : []),
   ];
-  const selected = Math.min(index, items.length - 1);
+  const selected = Math.max(0, items.findIndex((item) => item.key === selectedKey));
 
   function pick(i: number) {
     const item = items[i];
@@ -120,7 +148,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
 
   function onKeyDown(e: KeyboardEvent) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step) setIndex(Math.max(0, Math.min(items.length - 1, selected + step)));
+    if (step) setSelectedKey(items[Math.max(0, Math.min(items.length - 1, selected + step))]?.key ?? null);
     else if (e.key === "Enter") pick(selected);
     else if (e.key === "Escape") onClose();
     else return;
@@ -140,7 +168,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
           value={filter}
           onChange={(e) => {
             setFilter(e.target.value);
-            setIndex(0);
+            setSelectedKey(null);
           }}
           autoFocus
           spellCheck={false}

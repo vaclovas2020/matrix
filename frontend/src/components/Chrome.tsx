@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGitRefresh } from "../git";
 import { isLocal, termKey, toggleTerminal, useApp } from "../store";
 import { restartToUpdate } from "../updates";
-import { BranchPicker, PullButton, PushButton } from "./BranchPicker";
+import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 import { Button, Icon, inputClass } from "./ui";
 
 export function TitleBar() {
@@ -38,6 +38,7 @@ export function StatusBar() {
       </span>
       <div className="flex min-w-0 items-center gap-1">
         <BranchPicker />
+        <FetchButton />
         <PullButton />
         <PushButton />
       </div>

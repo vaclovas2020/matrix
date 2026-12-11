@@ -18,6 +18,8 @@ const (
 	queryTimeout = time.Minute
 	// Pushes can be large and commit hooks slow.
 	actionTimeout = 15 * time.Minute
+	// Pulling and pushing wait for a fetch that is still running, so it can't hang for long.
+	fetchTimeout = 2 * time.Minute
 )
 
 // FileStatus is a changed file. Index and Worktree are git's one-letter status codes, empty
@@ -103,6 +105,16 @@ func (s *Service) Commit(connID, root, message string, all bool) error {
 	return r.commit(message, all)
 }
 
+// Fetch updates what is known about the branches of every remote, and forgets those that
+// were deleted there. Local branches and files are not touched.
+func (s *Service) Fetch(connID, root string) error {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return err
+	}
+	return r.fetch()
+}
+
 // Pull fetches and integrates the upstream branch.
 func (s *Service) Pull(connID, root string) error {
 	r, err := s.repo(connID, root)
@@ -175,7 +187,11 @@ func (r repo) query(args ...string) (string, error) {
 }
 
 func (r repo) action(stdin string, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
+	return r.actionFor(actionTimeout, stdin, args...)
+}
+
+func (r repo) actionFor(timeout time.Duration, stdin string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	_, err := r.run(ctx, []string{noPrompt}, stdin, append([]string{"-C", r.dir}, args...)...)
 	return err
@@ -324,8 +340,12 @@ func (r repo) commit(message string, all bool) error {
 	return r.action("", "commit", "--no-edit", "--cleanup=strip")
 }
 
+func (r repo) fetch() error {
+	return r.actionFor(fetchTimeout, "", "fetch", "--all", "--prune", "--quiet")
+}
+
 func (r repo) pull() error {
-	args := []string{"pull"}
+	args := []string{"pull", "--prune"}
 	// Without a preference git refuses to pull diverged branches, so merge them then.
 	_, err := r.query("config", "--get-regexp", `^(pull\.(rebase|ff)|branch\..*\.rebase)$`)
 	var ge *gitError
