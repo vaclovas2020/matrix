@@ -28,7 +28,7 @@ wails3 dev -config ./build/config.yml -port 9245
 
 ## Version bump
 
-Every PR that changes the app bumps the version, in the same commit. Use a patch bump for fixes (0.5.0 → 0.5.1) and a minor bump for features (0.5.1 → 0.6.0). Change all three:
+Before opening a PR that changes the app, ask me whether to bump the version, as I sometimes collect several PRs into one release. Suggest a patch bump for fixes (0.5.0 → 0.5.1) or a minor bump for features (0.5.1 → 0.6.0). A bump goes in the same commit as the change, and touches all three files:
 
 - `build/config.yml`: `version: "x.y.z"`
 - `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`: `CFBundleShortVersionString` and `CFBundleVersion`
@@ -39,6 +39,6 @@ PRs that only touch CI or build tooling don't bump it. I tag releases (`vX.Y.Z`)
 
 - Branch from `main` with a short kebab-case name describing the change, e.g. `fix-remote-terminal-size`.
 - One commit per change. The subject is an imperative sentence without a trailing period, e.g. "Size remote terminals to their tab when they open".
-- In the commit body, explain in plain prose what the user saw, why it happened and what changed now. Wrap it at 72 columns and end with "Bump the version to x.y.z."
-- The PR title is the commit subject. The PR body starts with a one-line summary that includes the version bump. Then come `##` sections per change, with **Cause** and **Fix** bullets for bugs, and a `## Testing` section. That section says which tests were added, what passes, and what was or wasn't checked in the running app.
+- In the commit body, explain in plain prose what the user saw, why it happened and what changed now. Wrap it at 72 columns. When the version is bumped, end with "Bump the version to x.y.z."
+- The PR title is the commit subject. The PR body starts with a one-line summary that says whether the version is bumped. Then come `##` sections per change, with **Cause** and **Fix** bullets for bugs, and a `## Testing` section. That section says which tests were added, what passes, and what was or wasn't checked in the running app.
 - Squash-merge with the subject `<title> (#N)`, then switch to `main`, pull and delete the local branch. GitHub deletes the remote branch.
