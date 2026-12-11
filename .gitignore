@@ -38,6 +38,7 @@ go.work.sum
 bin
 frontend/dist
 frontend/node_modules
+frontend/coverage
 .DS_Store
 
 # Signing certificates and keys

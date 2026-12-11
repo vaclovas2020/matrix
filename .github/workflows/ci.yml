@@ -65,7 +65,38 @@ jobs:
       - name: Test
         env:
           CGO_ENABLED: 0
-        run: go test -tags server ./internal/...
+        run: go test -tags server -coverprofile=coverage.out ./internal/...
+
+      # Writes coverage per package to the job summary and fails below the minimum.
+      # testsshd is the SSH server the tests run against, not app code, so it doesn't
+      # count.
+      - name: Coverage
+        env:
+          MIN_COVERAGE: 70
+        run: |
+          grep -v '/internal/testsshd/' coverage.out >app.out
+          total=$(go tool cover -func=app.out | awk '/^total:/ { sub(/%/, "", $NF); print $NF }')
+          {
+            echo "## Go coverage"
+            echo
+            echo "| Package | Coverage |"
+            echo "| --- | ---: |"
+            awk -F'[: ]' -v mod="$(go list -m)/" '
+              NR > 1 {
+                pkg = $1; sub(/\/[^\/]*$/, "", pkg); sub("^" mod, "", pkg)
+                all[pkg] += $3; if ($4 > 0) hit[pkg] += $3
+              }
+              END { for (p in all) printf "| %s | %.1f%% |\n", p, 100 * hit[p] / all[p] }
+            ' app.out | sort
+            echo "| **Total** | **$total%** |"
+            echo
+            echo "Minimum: $MIN_COVERAGE%"
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "Total coverage: $total% (minimum $MIN_COVERAGE%)"
+          if ! awk -v t="$total" -v m="$MIN_COVERAGE" 'BEGIN { exit !(t >= m) }'; then
+            echo "::error::Go coverage $total% is below the minimum of $MIN_COVERAGE%"
+            exit 1
+          fi
 
   frontend:
     name: Frontend checks
@@ -96,5 +127,18 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Fails when coverage drops below the thresholds in vitest.config.ts.
       - name: Test
-        run: npm test
+        run: npm run test:coverage
+
+      - name: Coverage summary
+        if: ${{ !cancelled() && hashFiles('frontend/coverage/coverage-summary.json') != '' }}
+        run: |
+          node --input-type=module >>"$GITHUB_STEP_SUMMARY" <<'EOF'
+          import { readFileSync } from "node:fs";
+          const { total } = JSON.parse(readFileSync("coverage/coverage-summary.json", "utf8"));
+          const rows = ["statements", "branches", "functions", "lines"].map(
+            (k) => `| ${k[0].toUpperCase()}${k.slice(1)} | ${total[k].pct}% | ${total[k].covered} / ${total[k].total} |`,
+          );
+          console.log(["## Frontend coverage", "", "| Metric | Coverage | Covered |", "| --- | ---: | ---: |", ...rows].join("\n"));
+          EOF
