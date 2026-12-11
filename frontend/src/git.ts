@@ -1,5 +1,6 @@
-// State and actions of the git panel. Kept outside the component so that a half-written
+// State and actions of the git panel and the branch picker. Kept outside the components so that a half-written
 // commit message and running commands survive switching the sidebar to the file tree.
+import { useEffect } from "react";
 import { create } from "zustand";
 import { Git, basename, errMsg, isInside, type Branch, type FileStatus, type GitStatus } from "./api";
 import { confirmDialog, refreshTree, saveFile, syncOpenFiles, toast, useApp } from "./store";
@@ -37,6 +38,13 @@ export const stagedFiles = (st: GitStatus) => (st.files ?? []).filter((f) => f.i
 export const changedFiles = (st: GitStatus) => (st.files ?? []).filter((f) => f.worktree && !f.conflict);
 export const conflictedFiles = (st: GitStatus) => (st.files ?? []).filter((f) => f.conflict);
 
+/** Whether there is an upstream branch to pull from, and no merge or rebase in the way. */
+export const canPullFrom = (st: GitStatus) => !st.operation && !!st.upstream;
+
+/** Whether pushing can work: there is something new to push or publish, and the remote has nothing to pull first. */
+export const canPushTo = (st: GitStatus) =>
+  !!st.branch && !!st.commit && (st.upstream ? st.ahead > 0 && st.behind === 0 : st.hasRemote);
+
 export async function refreshStatus() {
   const { conn, root } = useApp.getState();
   if (!conn || !root || get().busy) return;
@@ -47,6 +55,34 @@ export async function refreshStatus() {
   } catch (e) {
     if (request === latest) set({ error: errMsg(e) });
   }
+}
+
+/** How often the status is read again, to notice outside changes: while the git panel is visible, and otherwise. */
+const PANEL_REFRESH_MS = 5000;
+const BACKGROUND_REFRESH_MS = 15000;
+
+/** Keeps the status up to date. Used once, by the status bar, which is always there. */
+export function useGitRefresh() {
+  const conn = useApp((s) => s.conn);
+  const root = useApp((s) => s.root);
+  const panelVisible = useApp((s) => s.sidebarOpen && s.sidebarView === "git");
+  // Changes whenever a file is saved.
+  const saves = useApp((s) => s.files.map((f) => f.mtime).join());
+
+  useEffect(() => {
+    if (!conn || !root) return;
+    let timer: number | undefined;
+    let stopped = false;
+    const tick = async () => {
+      if (!document.hidden) await refreshStatus();
+      if (!stopped) timer = window.setTimeout(tick, panelVisible ? PANEL_REFRESH_MS : BACKGROUND_REFRESH_MS);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [conn, root, panelVisible, saves]);
 }
 
 /** Runs one git command at a time and shows git's output if it fails. Returns whether it worked. */

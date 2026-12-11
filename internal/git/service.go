@@ -43,6 +43,8 @@ type Status struct {
 	Upstream string `json:"upstream"`
 	Ahead    int    `json:"ahead"`
 	Behind   int    `json:"behind"`
+	// HasRemote is false if there is nowhere to publish a branch to.
+	HasRemote bool `json:"hasRemote"`
 	// Operation is "merge" or "rebase" while one is waiting to be finished.
 	Operation string       `json:"operation"`
 	Files     []FileStatus `json:"files"`
@@ -198,6 +200,15 @@ func (r repo) status() (Status, error) {
 		return Status{}, err
 	}
 	st.Repo, st.Root = true, r.dir
+
+	st.HasRemote = st.Upstream != ""
+	if !st.HasRemote {
+		remotes, err := r.query("remote")
+		if err != nil {
+			return Status{}, err
+		}
+		st.HasRemote = strings.TrimSpace(remotes) != ""
+	}
 
 	// HEAD is detached during a rebase, and on a branch during a merge.
 	ref, operation := "MERGE_HEAD", "merge"

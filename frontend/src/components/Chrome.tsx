@@ -1,7 +1,9 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
+import { useGitRefresh } from "../git";
 import { isLocal, termKey, toggleTerminal, useApp } from "../store";
 import { restartToUpdate } from "../updates";
+import { BranchPicker, PullButton, PushButton } from "./BranchPicker";
 import { Button, Icon, inputClass } from "./ui";
 
 export function TitleBar() {
@@ -27,12 +29,18 @@ export function StatusBar() {
   const terminalOpen = useApp((s) => s.terminalOpen);
   const update = useApp((s) => s.update);
   const lost = !conn && !!root;
+  useGitRefresh();
   return (
     <div className={`flex h-[22px] shrink-0 items-center gap-3 px-2 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>
       <span className="flex items-center gap-1">
         <Icon name={isLocal(conn) ? "folder" : "server"} className="size-3.5" />
         {conn ? conn.label : lost ? "Disconnected" : "Not connected"}
       </span>
+      <div className="flex min-w-0 items-center gap-1">
+        <BranchPicker />
+        <PullButton />
+        <PushButton />
+      </div>
       <span className="flex-1" />
       {update.ready && (
         <button
