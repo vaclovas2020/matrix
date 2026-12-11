@@ -19,7 +19,7 @@
 	<key>CFBundleVersion</key>
 	<string>0.1.0</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>12.0.0</string>
+	<string>13.0.0</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>A program running in the Matrix terminal wants to control another app.</string>
 	<key>NSHighResolutionCapable</key>
