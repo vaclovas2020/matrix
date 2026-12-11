@@ -507,6 +507,7 @@ export async function newTerminal(kind: "local" | "remote", command?: string, pl
       rows,
       command: command ?? "",
     });
+    terminals.started(id);
     terminals.focus(id);
   } catch (e) {
     terminals.writeln(id, `\r\n\x1b[31mFailed to start terminal: ${errMsg(e)}\x1b[0m`);

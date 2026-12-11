@@ -103,6 +103,14 @@ it("tells the shell about a new size", () => {
   expect(Term.Resize).toHaveBeenCalledWith("t1", 100, 30);
 });
 
+it("tells a shell that has just started its current size", () => {
+  const { term } = start();
+  term.resize(100, 30); // laid out while the shell was starting
+  vi.mocked(Term.Resize).mockClear();
+  terminals.started("t1");
+  expect(Term.Resize).toHaveBeenCalledWith("t1", 100, 30);
+});
+
 it("moves between containers and can be focused there", () => {
   const { term } = start();
   const [one, two] = [document.createElement("div"), document.createElement("div")];
