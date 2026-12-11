@@ -1,7 +1,7 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
 import { useGitRefresh } from "../git";
-import { isLocal, termKey, toggleTerminal, useApp } from "../store";
+import { isLocal, openClaude, remoteConn, termKey, toggleTerminal, useApp } from "../store";
 import { restartToUpdate } from "../updates";
 import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 import { Button, Icon, inputClass } from "./ui";
@@ -28,6 +28,7 @@ export function StatusBar() {
   const language = useApp((s) => s.language);
   const terminalOpen = useApp((s) => s.terminalOpen);
   const update = useApp((s) => s.update);
+  const remote = useApp(remoteConn);
   const lost = !conn && !!root;
   useGitRefresh();
   return (
@@ -59,6 +60,14 @@ export function StatusBar() {
         </span>
       )}
       {language && <span className="capitalize">{language}</span>}
+      <button
+        className="flex items-center gap-1 hover:opacity-80"
+        onClick={() => void openClaude("editor")}
+        title={remote ? "Run Claude Code on the remote host" : "Run Claude Code locally"}
+      >
+        <Icon name="sparkle" className="size-3.5" />
+        Claude Code
+      </button>
       <button className="flex items-center gap-1 hover:opacity-80" onClick={() => toggleTerminal()} title="Toggle terminal (⌃`)">
         <Icon name="terminal" className="size-3.5" />
         {terminalOpen ? "Hide terminal" : "Terminal"}

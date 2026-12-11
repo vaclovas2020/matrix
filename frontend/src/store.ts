@@ -454,7 +454,11 @@ export function toggleTerminal(open = !get().terminalOpen) {
   if (open && inPlace(get().terms, "panel").length === 0) void newTerminal(defaultTermKind());
 }
 
-export async function newTerminal(kind: "local" | "remote", command?: string) {
+/** State that makes a terminal the current tab of its area. */
+const showTerm = (id: string, place: TermPlace) =>
+  place === "editor" ? { active: termKey(id) } : { activeTerm: id, terminalOpen: true };
+
+export async function newTerminal(kind: "local" | "remote", command?: string, place: TermPlace = "panel") {
   const { root } = get();
   const conn = remoteConn(get());
   if (kind === "remote" && !conn) {
@@ -464,9 +468,9 @@ export async function newTerminal(kind: "local" | "remote", command?: string) {
   const id = uid();
   const n = get().terms.filter((t) => t.kind === kind).length + 1;
   const base = command ? "claude" : kind === "remote" ? (conn?.label ?? "remote") : "local";
-  const tab: TermTab = { id, kind, title: `${base}${n > 1 && !command ? ` (${n})` : ""}`, exited: false, place: "panel" };
+  const tab: TermTab = { id, kind, title: `${base}${n > 1 && !command ? ` (${n})` : ""}`, exited: false, place };
   const { cols, rows } = terminals.create(id, (unexpected) => (unexpected ? markExited(id) : closeExited(id)));
-  set((s) => ({ terms: [...s.terms, tab], activeTerm: id, terminalOpen: true }));
+  set((s) => ({ terms: [...s.terms, tab], ...showTerm(id, place) }));
   try {
     await Term.Open({
       id,
@@ -523,8 +527,7 @@ export function moveTerminal(id: string, place: TermPlace) {
     if (!tab || tab.place === place) return { draggingTerm: null };
     // The moved tab goes last in its new area and becomes the current one there.
     const next = withTerms(s, [...s.terms.filter((t) => t.id !== id), { ...tab, place }]);
-    const shown = place === "editor" ? { active: termKey(id) } : { activeTerm: id, terminalOpen: true };
-    return { ...next, ...shown, draggingTerm: null };
+    return { ...next, ...showTerm(id, place), draggingTerm: null };
   });
 }
 
@@ -538,6 +541,6 @@ export function closeActiveTab() {
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */
-export function openClaude() {
-  return newTerminal(defaultTermKind(), "claude");
+export function openClaude(place: TermPlace = "panel") {
+  return newTerminal(defaultTermKind(), "claude", place);
 }
