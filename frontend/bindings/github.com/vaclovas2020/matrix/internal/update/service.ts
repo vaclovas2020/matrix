@@ -30,7 +30,8 @@ export function Attach(app: application$0.App | null): $CancellablePromise<void>
 
 /**
  * CheckNow runs a check (and silent install) immediately, e.g. from the
- * "Check for Updates…" menu item. It returns the resulting status.
+ * "Check for Updates…" menu item. If a background check is running, it waits
+ * for that one instead. It returns the resulting status.
  */
 export function CheckNow(): $CancellablePromise<$models.Status> {
     return $Call.ByID(4136295596);
