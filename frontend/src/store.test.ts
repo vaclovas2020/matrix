@@ -1,0 +1,265 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FS, SSH, Term } from "./api";
+import * as buffers from "./buffers";
+import * as store from "./store";
+import * as terminals from "./terminals";
+import { content, openFileTab, remote, target, termTab } from "./test/fixtures";
+
+vi.mock("./buffers");
+vi.mock("./terminals");
+
+const { useApp } = store;
+const state = useApp.getState;
+
+/** Clicks a button of the open dialog (null = dismiss it) once it appears. */
+async function answer(id: string | null) {
+  const dialog = await vi.waitUntil(() => state().dialog);
+  if (dialog.kind === "confirm" && id && !dialog.buttons.some((b) => b.id === id)) throw new Error(`no button ${id}`);
+  dialog.resolve(id);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const fn of [SSH.Disconnect, Term.Close, Term.Open]) vi.mocked(fn).mockResolvedValue(undefined);
+  vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
+  vi.mocked(buffers.snapshot).mockReturnValue({ content: "text", version: 7 });
+  useApp.setState({ ...useApp.getInitialState(), conn: remote, target, root: "/repo" }, true);
+});
+
+describe("opening files", () => {
+  it("adds a tab and makes it current", async () => {
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("hi", { mtime: 5 }));
+    await store.openFile("/repo/a.txt");
+    expect(FS.ReadFile).toHaveBeenCalledWith("c1", "/repo/a.txt");
+    expect(state().files).toEqual([{ path: "/repo/a.txt", name: "a.txt", mtime: 5, dirty: false, notice: undefined }]);
+    expect(state().active).toBe("/repo/a.txt");
+  });
+
+  it("only switches to a file that is already open", async () => {
+    useApp.setState({ files: [openFileTab("/repo/a.txt"), openFileTab("/repo/b.txt")], active: "/repo/b.txt" });
+    await store.openFile("/repo/a.txt");
+    expect(FS.ReadFile).not.toHaveBeenCalled();
+    expect(state().active).toBe("/repo/a.txt");
+  });
+
+  it.each([
+    [{ binary: true }, /binary/],
+    [{ tooLarge: true, size: 12 * 1048576 }, /too large to edit \(12\.0 MB\)/],
+  ])("shows a notice instead of an editor for %o", async (over, notice) => {
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("", over));
+    await store.openFile("/repo/x");
+    expect(state().files[0].notice).toMatch(notice);
+    expect(buffers.create).not.toHaveBeenCalled();
+  });
+
+  it("ignores the file if the workspace was switched meanwhile", async () => {
+    vi.mocked(FS.ReadFile).mockImplementation((async () => {
+      useApp.setState({ conn: { ...remote, id: "c2" } });
+      return content("hi");
+    }) as unknown as typeof FS.ReadFile);
+    await store.openFile("/repo/a.txt");
+    expect(state().files).toEqual([]);
+  });
+
+  it("reports a file that can't be read", async () => {
+    vi.mocked(FS.ReadFile).mockRejectedValue(new Error("permission denied"));
+    await store.openFile("/repo/a.txt");
+    expect(state().files).toEqual([]);
+    expect(state().toast).toMatchObject({ text: "Cannot open a.txt: permission denied", error: true });
+  });
+});
+
+describe("saving", () => {
+  const path = "/repo/a.txt";
+  beforeEach(() => useApp.setState({ files: [openFileTab(path, { mtime: 5, dirty: true })], active: path }));
+
+  it("writes the text and clears the dirty marker", async () => {
+    vi.mocked(FS.WriteFile).mockResolvedValue({ mtime: 9, conflict: false });
+    vi.mocked(buffers.isDirty).mockReturnValue(false);
+    expect(await store.saveFile()).toBe(true);
+    expect(FS.WriteFile).toHaveBeenCalledWith("c1", path, "text", 5);
+    expect(buffers.markSaved).toHaveBeenCalledWith(path, 7);
+    expect(state().files[0]).toMatchObject({ mtime: 9, dirty: false });
+  });
+
+  it("overwrites a file that changed on the server only after asking", async () => {
+    vi.mocked(FS.WriteFile).mockResolvedValueOnce({ mtime: 0, conflict: true }).mockResolvedValueOnce({ mtime: 9, conflict: false });
+    const saving = store.saveFile();
+    await answer("overwrite");
+    expect(await saving).toBe(true);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(2);
+    expect(FS.WriteFile).toHaveBeenLastCalledWith("c1", path, "text", 0);
+  });
+
+  it("leaves everything alone when a conflict is cancelled", async () => {
+    vi.mocked(FS.WriteFile).mockResolvedValue({ mtime: 0, conflict: true });
+    const saving = store.saveFile();
+    await answer("cancel");
+    expect(await saving).toBe(false);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+    expect(state().files[0]).toMatchObject({ mtime: 5, dirty: true });
+  });
+
+  it("can't save while disconnected", async () => {
+    useApp.setState({ conn: null });
+    expect(await store.saveFile()).toBe(false);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+    expect(state().files[0].dirty).toBe(true);
+  });
+});
+
+describe("closing files", () => {
+  beforeEach(() =>
+    useApp.setState({
+      files: [openFileTab("/repo/a"), openFileTab("/repo/b", { dirty: true }), openFileTab("/repo/c")],
+      active: "/repo/b",
+    }),
+  );
+
+  it("shows the neighbouring tab", async () => {
+    const closing = store.closeFile("/repo/b");
+    await answer("discard");
+    await closing;
+    expect(state().files.map((f) => f.name)).toEqual(["a", "c"]);
+    expect(state().active).toBe("/repo/c");
+  });
+
+  it("keeps an unsaved file when cancelled or when saving fails", async () => {
+    let closing = store.closeFile("/repo/b");
+    await answer(null);
+    await closing;
+    expect(state().files).toHaveLength(3);
+
+    vi.mocked(FS.WriteFile).mockRejectedValue(new Error("disk full"));
+    closing = store.closeFile("/repo/b");
+    await answer("save");
+    await closing;
+    expect(state().files).toHaveLength(3);
+    expect(buffers.dispose).not.toHaveBeenCalled();
+  });
+});
+
+describe("renaming and deleting", () => {
+  beforeEach(() =>
+    useApp.setState({ files: [openFileTab("/repo/src/a"), openFileTab("/repo/src2/b")], active: "/repo/src/a" }),
+  );
+
+  it("moves open files along with their folder", () => {
+    store.fileRenamed("/repo/src", "/repo/lib");
+    expect(state().files.map((f) => f.path)).toEqual(["/repo/lib/a", "/repo/src2/b"]);
+    expect(state().active).toBe("/repo/lib/a");
+    expect(buffers.rename).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes open files along with their folder", () => {
+    store.fileDeleted("/repo/src");
+    expect(state().files.map((f) => f.path)).toEqual(["/repo/src2/b"]);
+    expect(state().active).toBe("/repo/src2/b");
+  });
+});
+
+describe("syncOpenFiles", () => {
+  it("reloads changed files, closes deleted ones and keeps unsaved edits", async () => {
+    useApp.setState({
+      files: [openFileTab("/repo/changed"), openFileTab("/repo/gone"), openFileTab("/repo/edited", { dirty: true })],
+    });
+    vi.mocked(FS.ReadFile).mockImplementation((async (_id: string, path: string) => {
+      if (path === "/repo/gone") throw new Error("file does not exist");
+      return content("new", { mtime: 2 });
+    }) as unknown as typeof FS.ReadFile);
+    await store.syncOpenFiles("/repo");
+    expect(state().files.map((f) => [f.name, f.mtime])).toEqual([
+      ["changed", 2],
+      ["edited", 1],
+    ]);
+    expect(buffers.replaceContent).toHaveBeenCalledExactlyOnceWith("/repo/changed", "new");
+  });
+});
+
+describe("workspace", () => {
+  it("disconnecting closes files and remote terminals but keeps local ones", async () => {
+    useApp.setState({
+      files: [openFileTab("/repo/a")],
+      terms: [termTab("r"), termTab("l", { kind: "local" })],
+      activeTerm: "r",
+    });
+    expect(await store.disconnect()).toBe(true);
+    expect(state()).toMatchObject({ conn: null, target: null, root: null, files: [], active: null, activeTerm: "l" });
+    expect(state().terms.map((t) => t.id)).toEqual(["l"]);
+    expect(SSH.Disconnect).toHaveBeenCalledWith("c1");
+  });
+
+  it("stays connected if the user keeps their unsaved changes", async () => {
+    useApp.setState({ files: [openFileTab("/repo/a", { dirty: true })] });
+    const leaving = store.disconnect();
+    await answer("cancel");
+    expect(await leaving).toBe(false);
+    expect(state().conn).toBe(remote);
+    expect(SSH.Disconnect).not.toHaveBeenCalled();
+  });
+
+  it("a lost connection keeps the files open", () => {
+    useApp.setState({ files: [openFileTab("/repo/a", { dirty: true })] });
+    store.connectionLost("another");
+    expect(state().conn).toBe(remote);
+    store.connectionLost("c1");
+    expect(state()).toMatchObject({ conn: null, root: "/repo" });
+    expect(state().files).toHaveLength(1);
+  });
+});
+
+describe("recent workspaces", () => {
+  it("lists the latest first, without duplicates, up to 12", () => {
+    for (let i = 0; i < 14; i++) store.openFolder(remote, `/r${i}`);
+    store.openFolder(remote, "/r5");
+    const roots = store.loadRecent().map((r) => r.root);
+    expect(roots).toHaveLength(12);
+    expect(roots.slice(0, 2)).toEqual(["/r5", "/r13"]);
+    expect(roots.filter((r) => r === "/r5")).toHaveLength(1);
+  });
+
+  it("survives damaged storage", () => {
+    localStorage.setItem("matrix.recent", "{oops");
+    expect(store.loadRecent()).toEqual([]);
+  });
+});
+
+describe("terminals", () => {
+  it("starts in the open folder on the remote host", async () => {
+    await store.newTerminal("remote");
+    const { id } = state().terms[0];
+    expect(Term.Open).toHaveBeenCalledWith({ id, kind: "remote", connId: "c1", cwd: "/repo", cols: 80, rows: 24, command: "" });
+    expect(state()).toMatchObject({ activeTerm: id, terminalOpen: true });
+  });
+
+  it("a local terminal doesn't start in a remote folder", async () => {
+    await store.newTerminal("local");
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "local", connId: "", cwd: "" }));
+  });
+
+  it("keeps the tab of a shell that failed to start", async () => {
+    vi.mocked(Term.Open).mockRejectedValue(new Error("no pty"));
+    await store.newTerminal("remote");
+    expect(state().terms[0].exited).toBe(true);
+    expect(terminals.writeln).toHaveBeenCalledWith(state().terms[0].id, expect.stringContaining("no pty"));
+  });
+
+  it("moves between the panel and the main area", () => {
+    useApp.setState({ terms: [termTab("t1")], activeTerm: "t1", terminalOpen: true });
+    store.moveTerminal("t1", "editor");
+    // Nothing is left in the panel, so it closes.
+    expect(state()).toMatchObject({ active: "term:t1", activeTerm: null, terminalOpen: false });
+    store.moveTerminal("t1", "panel");
+    expect(state()).toMatchObject({ active: null, activeTerm: "t1", terminalOpen: true });
+    expect(Term.Close).not.toHaveBeenCalled();
+  });
+});
+
+it("selecting the current sidebar view again hides the sidebar", () => {
+  store.selectSidebarView("git");
+  expect(state()).toMatchObject({ sidebarView: "git", sidebarOpen: true });
+  store.selectSidebarView("git");
+  expect(state().sidebarOpen).toBe(false);
+  store.selectSidebarView("git");
+  expect(state().sidebarOpen).toBe(true);
+});
