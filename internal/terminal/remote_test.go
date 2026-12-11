@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/testsshd"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -29,7 +31,7 @@ func TestRemoteTerminalCwdSizeAndResize(t *testing.T) {
 	reg := sshconn.NewRegistry()
 	sshSvc := sshconn.NewService(reg)
 	t.Cleanup(func() { _ = sshSvc.ServiceShutdown() })
-	res := sshSvc.Connect(sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
+	res := sshSvc.Connect(context.Background(), sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
 	if res.Connection == nil {
 		t.Fatalf("connect: %+v", res)
 	}
@@ -38,7 +40,7 @@ func TestRemoteTerminalCwdSizeAndResize(t *testing.T) {
 	var out strings.Builder
 	exited := make(chan ExitEvent, 1)
 	s := NewService(reg)
-	s.emit = func(name string, data any) {
+	s.emit = func(_ window.Target, name string, data any) {
 		switch ev := data.(type) {
 		case DataEvent:
 			b, _ := base64.StdEncoding.DecodeString(ev.Data)
@@ -53,7 +55,7 @@ func TestRemoteTerminalCwdSizeAndResize(t *testing.T) {
 
 	cwd := filepath.Join(t.TempDir(), "my project")
 	_ = os.MkdirAll(cwd, 0o755)
-	err := s.Open(OpenOptions{ID: "r1", Kind: "remote", ConnID: res.Connection.ID, Cwd: cwd, Cols: 100, Rows: 30,
+	err := s.Open(context.Background(), OpenOptions{ID: "r1", Kind: "remote", ConnID: res.Connection.ID, Cwd: cwd, Cols: 100, Rows: 30,
 		Command: `echo "cwd=$(pwd -P)"; stty size; echo "term=$TERM"; read x; stty size`})
 	if err != nil {
 		t.Fatal(err)

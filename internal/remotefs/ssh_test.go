@@ -1,6 +1,7 @@
 package remotefs
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,7 +25,7 @@ func connect(t *testing.T) (*Service, string) {
 	reg := sshconn.NewRegistry()
 	ssh := sshconn.NewService(reg)
 	t.Cleanup(func() { _ = ssh.ServiceShutdown() })
-	res := ssh.Connect(sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
+	res := ssh.Connect(context.Background(), sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
 	if res.Connection == nil {
 		t.Fatalf("connect: %+v", res)
 	}

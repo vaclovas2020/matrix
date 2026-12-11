@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +49,7 @@ func connect(t *testing.T, reg *sshconn.Registry, home string) string {
 	writeFile(t, filepath.Join(home, ".ssh", "known_hosts"), line+"\n")
 	svc := sshconn.NewService(reg)
 	t.Cleanup(func() { _ = svc.ServiceShutdown() })
-	res := svc.Connect(sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
+	res := svc.Connect(context.Background(), sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
 	if res.Connection == nil {
 		t.Fatalf("connect: %+v", res)
 	}

@@ -9,7 +9,9 @@ import (
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/terminal"
 	"github.com/vaclovas2020/matrix/internal/update"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -30,18 +32,30 @@ func init() {
 	application.RegisterEvent[string](EventCheckForUpdates)
 }
 
+// newWindowOffset is how far a new window sits below and right of the one in front, so
+// it doesn't hide it exactly.
+const newWindowOffset = 28
+
+// Windows other than the first load this URL. The first one reopens the last workspace.
+const newWindowURL = "/?new"
+
+// windowOwner is a service that ends what a window started when the window closes.
+type windowOwner interface{ WindowClosed(windowID uint) }
+
 func main() {
 	reg := sshconn.NewRegistry()
+	ssh := sshconn.NewService(reg)
+	terms := terminal.NewService(reg)
 	updates := update.NewService(version)
 
 	app := application.New(application.Options{
 		Name:        "Matrix",
 		Description: "Code editor for local files and remote machines over SSH",
 		Services: []application.Service{
-			application.NewService(sshconn.NewService(reg)),
+			application.NewService(ssh),
 			application.NewService(remotefs.NewService(reg)),
 			application.NewService(git.NewService(reg)),
-			application.NewService(terminal.NewService(reg)),
+			application.NewService(terms),
 			application.NewService(updates),
 		},
 		Assets: application.AssetOptions{
@@ -55,9 +69,22 @@ func main() {
 	if err := updates.Attach(app); err != nil {
 		log.Printf("auto-update disabled: %v", err)
 	}
-	app.Menu.Set(appMenu(app))
+	owners := []windowOwner{ssh, terms}
+	openWindow := func() { newWindow(app, newWindowURL, owners) }
+	app.Menu.Set(appMenu(app, openWindow))
+	installDockMenu(openWindow)
+	newWindow(app, "/", owners)
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// newWindow opens an editor window loading url. A window opened while another is in
+// front gets its size and sits a little below and right of it. When the window closes,
+// the terminals and SSH connections it opened close too.
+func newWindow(app *application.App, url string, owners []windowOwner) {
+	opts := application.WebviewWindowOptions{
 		Title:     "Matrix",
 		Width:     1400,
 		Height:    900,
@@ -80,23 +107,35 @@ func main() {
 			},
 		},
 		BackgroundColour: application.NewRGB(30, 30, 30),
-		URL:              "/",
-	})
-
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
+		URL:              url,
 	}
+	if front := app.Window.Current(); front != nil {
+		if screen, err := front.GetScreen(); err == nil && screen != nil {
+			x, y := front.RelativePosition()
+			opts.Width, opts.Height = front.Size()
+			opts.InitialPosition = application.WindowXY
+			opts.Screen = screen
+			opts.X, opts.Y = x+newWindowOffset, y+newWindowOffset
+		}
+	}
+	w := app.Window.NewWithOptions(opts)
+	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		for _, o := range owners {
+			o.WindowClosed(w.ID())
+		}
+	})
 }
 
 // appMenu builds a minimal macOS menu. Undo/Redo/Select All are intentionally left out of
 // the Edit menu so those shortcuts reach Monaco and xterm.js instead of the webview.
-func appMenu(app *application.App) *application.Menu {
+func appMenu(app *application.App, openWindow func()) *application.Menu {
 	menu := application.NewMenu()
 
 	appSub := menu.AddSubmenu("Matrix")
 	appSub.AddRole(application.About)
 	appSub.Add("Check for Updates…").OnClick(func(*application.Context) {
-		app.Event.Emit(EventCheckForUpdates, "")
+		// Only the window in front reports the result; with none, every window does.
+		window.Emit(app.Window.Current(), EventCheckForUpdates, "")
 	})
 	appSub.AddSeparator()
 	appSub.AddRole(application.ServicesMenu)
@@ -106,6 +145,11 @@ func appMenu(app *application.App) *application.Menu {
 	appSub.AddRole(application.UnHide)
 	appSub.AddSeparator()
 	appSub.AddRole(application.Quit)
+
+	file := menu.AddSubmenu("File")
+	file.Add("New Window").SetAccelerator("CmdOrCtrl+Shift+N").OnClick(func(*application.Context) {
+		openWindow()
+	})
 
 	edit := menu.AddSubmenu("Edit")
 	edit.AddRole(application.Cut)

@@ -1,6 +1,20 @@
 import { Events } from "@wailsio/runtime";
-import { SSH, basename, errMsg, type ConnectionInfo } from "./api";
-import { confirmDialog, connectionLost, isLocal, promptText, setConnection, toast, useApp, type Target } from "./store";
+import { FS, SSH, basename, errMsg, type ConnectionInfo } from "./api";
+import {
+  confirmDialog,
+  connectionLost,
+  isLocal,
+  openFolder,
+  openLocalFolder,
+  promptText,
+  recentKey,
+  setConnection,
+  toast,
+  useApp,
+  workspaceToRestore,
+  type Recent,
+  type Target,
+} from "./store";
 
 /**
  * Connects, prompting for a key passphrase or password when the server needs one.
@@ -50,6 +64,37 @@ export async function connect(target: Target): Promise<ConnectionInfo | null> {
 export async function reconnect() {
   const target = useApp.getState().target;
   if (target) await connect(target);
+}
+
+/** Opens a recent workspace, connecting to its host first unless it is on this Mac. */
+export async function openRecent(r: Recent) {
+  if (r.local) {
+    try {
+      await openLocalFolder(await FS.ResolveDir("local", r.root));
+    } catch (e) {
+      toast(`${r.root}: ${errMsg(e)}`, true);
+    }
+    return;
+  }
+  const conn = await connect({ host: r.host, user: r.user, port: r.port });
+  if (!conn) return;
+  try {
+    openFolder(conn, await FS.ResolveDir(conn.id, r.root));
+  } catch (e) {
+    toast(`${r.root}: ${errMsg(e)}`, true);
+  }
+}
+
+/** Reopens the workspace that was open last, if this window should (see workspaceToRestore). */
+export async function restoreWorkspace() {
+  const last = workspaceToRestore();
+  if (!last) return;
+  useApp.setState({ restoring: recentKey(last) });
+  try {
+    await openRecent(last);
+  } finally {
+    useApp.setState({ restoring: null });
+  }
 }
 
 // Backend → frontend prompts and notifications.

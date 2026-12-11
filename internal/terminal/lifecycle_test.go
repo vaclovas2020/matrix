@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/testsshd"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -24,7 +26,7 @@ type recorder struct {
 
 func newRecorder(s *Service) *recorder {
 	r := &recorder{exited: make(chan ExitEvent, 8)}
-	s.emit = func(name string, data any) {
+	s.emit = func(_ window.Target, name string, data any) {
 		switch ev := data.(type) {
 		case DataEvent:
 			b, _ := base64.StdEncoding.DecodeString(ev.Data)
@@ -72,20 +74,20 @@ func TestOpenErrors(t *testing.T) {
 	r := newRecorder(s)
 	t.Cleanup(func() { _ = s.ServiceShutdown() })
 
-	if err := s.Open(OpenOptions{Kind: "local"}); err == nil {
+	if err := s.Open(context.Background(), OpenOptions{Kind: "local"}); err == nil {
 		t.Error("opened a terminal without an id")
 	}
-	if err := s.Open(OpenOptions{ID: "x", Kind: "telnet"}); err == nil || !strings.Contains(err.Error(), "unknown terminal kind") {
+	if err := s.Open(context.Background(), OpenOptions{ID: "x", Kind: "telnet"}); err == nil || !strings.Contains(err.Error(), "unknown terminal kind") {
 		t.Errorf("unknown kind: %v", err)
 	}
-	if err := s.Open(OpenOptions{ID: "x", Kind: "remote", ConnID: "closed"}); err == nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "x", Kind: "remote", ConnID: "closed"}); err == nil {
 		t.Error("opened a remote terminal without a connection")
 	}
 
-	if err := s.Open(OpenOptions{ID: "t1", Kind: "local"}); err != nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "t1", Kind: "local"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Open(OpenOptions{ID: "t1", Kind: "local"}); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := s.Open(context.Background(), OpenOptions{ID: "t1", Kind: "local"}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("duplicate id: %v", err)
 	}
 	s.Close("t1")
@@ -94,7 +96,7 @@ func TestOpenErrors(t *testing.T) {
 	}
 
 	t.Setenv("SHELL", filepath.Join(t.TempDir(), "no-such-shell"))
-	if err := s.Open(OpenOptions{ID: "t2", Kind: "local"}); err == nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "t2", Kind: "local"}); err == nil {
 		t.Error("started a shell that doesn't exist")
 	}
 }
@@ -104,7 +106,7 @@ func TestLocalResizeAndClose(t *testing.T) {
 	s := NewService(nil)
 	r := newRecorder(s)
 
-	if err := s.Open(OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir()}); err != nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	// A zero size, as from a hidden tab, is ignored.
@@ -134,7 +136,7 @@ func TestShutdownClosesEveryTerminal(t *testing.T) {
 	s := NewService(nil)
 	r := newRecorder(s)
 	for _, id := range []string{"a", "b"} {
-		if err := s.Open(OpenOptions{ID: id, Kind: "local", Cwd: t.TempDir()}); err != nil {
+		if err := s.Open(context.Background(), OpenOptions{ID: id, Kind: "local", Cwd: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -166,7 +168,7 @@ func TestLocalShellStartsInHomeWithoutAFolder(t *testing.T) {
 	for _, cwd := range []string{"", filepath.Join(home, "missing"), file} {
 		s := NewService(nil)
 		r := newRecorder(s)
-		if err := s.Open(OpenOptions{ID: "t", Kind: "local", Cwd: cwd, Command: "echo at=$(pwd -P)"}); err != nil {
+		if err := s.Open(context.Background(), OpenOptions{ID: "t", Kind: "local", Cwd: cwd, Command: "echo at=$(pwd -P)"}); err != nil {
 			t.Fatal(err)
 		}
 		r.exit(t)
@@ -185,7 +187,7 @@ func TestTerminalEnvKeepsTheUsersLocale(t *testing.T) {
 }
 
 func TestDefaultEmitWithoutApp(t *testing.T) {
-	NewService(nil).emit(EventData, DataEvent{}) // no app: dropped without a panic
+	NewService(nil).emit(nil, EventData, DataEvent{}) // no app: dropped without a panic
 }
 
 // connectRemote opens an SSH connection to a test server, as the app does.
@@ -205,7 +207,7 @@ func connectRemote(t *testing.T) (*sshconn.Registry, string) {
 	reg := sshconn.NewRegistry()
 	ssh := sshconn.NewService(reg)
 	t.Cleanup(func() { _ = ssh.ServiceShutdown() })
-	res := ssh.Connect(sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
+	res := ssh.Connect(context.Background(), sshconn.ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", Password: "pw"})
 	if res.Connection == nil {
 		t.Fatalf("connect: %+v", res)
 	}
@@ -216,7 +218,7 @@ func TestRemoteShellWithoutFolderAndClose(t *testing.T) {
 	reg, id := connectRemote(t)
 	s := NewService(reg)
 	r := newRecorder(s)
-	if err := s.Open(OpenOptions{ID: "r1", Kind: "remote", ConnID: id}); err != nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "r1", Kind: "remote", ConnID: id}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Write("r1", "echo remote-$((1+1))\r"); err != nil {
@@ -237,7 +239,7 @@ func TestRemoteShellOnClosedConnection(t *testing.T) {
 	}
 	_ = c.Client.Close()
 	s := NewService(reg)
-	if err := s.Open(OpenOptions{ID: "r1", Kind: "remote", ConnID: id}); err == nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "r1", Kind: "remote", ConnID: id}); err == nil {
 		t.Fatal("opened a shell on a closed connection")
 	}
 }

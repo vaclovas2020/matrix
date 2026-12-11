@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FS, SSH, errMsg, type Host } from "../api";
-import { connect } from "../connect";
-import { forgetRecent, loadRecent, openFolder, openLocal, openLocalFolder, toast, useApp, type Recent } from "../store";
+import { connect, openRecent } from "../connect";
+import { forgetRecent, loadRecent, openFolder, openLocal, recentKey, toast, useApp, type Recent } from "../store";
 import { Button, Icon, IconButton, SectionHeader, inputClass } from "./ui";
 
 /** Shown when not connected: recent workspaces, local files, hosts from ~/.ssh/config, and a manual form. */
 export function ConnectionPanel() {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [recent, setRecent] = useState<Recent[]>(loadRecent);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [own, setBusy] = useState<string | null>(null);
+  // The workspace reopened at launch shows as busy too.
+  const busy = useApp((s) => own ?? s.restoring);
   const [host, setHost] = useState("");
   const [user, setUser] = useState("");
   const [port, setPort] = useState("");
@@ -29,25 +31,6 @@ export function ConnectionPanel() {
     }
   }
 
-  const openRecent = (r: Recent) =>
-    run(`recent:${r.label}:${r.root}`, async () => {
-      if (r.local) {
-        try {
-          await openLocalFolder(await FS.ResolveDir("local", r.root));
-        } catch (e) {
-          toast(`${r.root}: ${errMsg(e)}`, true);
-        }
-        return;
-      }
-      const conn = await connect({ host: r.host, user: r.user, port: r.port });
-      if (!conn) return;
-      try {
-        openFolder(conn, await FS.ResolveDir(conn.id, r.root));
-      } catch (e) {
-        toast(`${r.root}: ${errMsg(e)}`, true);
-      }
-    });
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!host.trim()) return;
@@ -61,10 +44,10 @@ export function ConnectionPanel() {
           <SectionHeader>Recent</SectionHeader>
           <ul className="mb-2">
             {recent.map((r) => {
-              const key = `recent:${r.label}:${r.root}`;
+              const key = recentKey(r);
               return (
                 <li key={key} className="group flex items-center gap-2 px-3 py-1 hover:bg-hover">
-                  <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => openRecent(r)} disabled={!!busy}>
+                  <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => run(key, () => openRecent(r))} disabled={!!busy}>
                     <Icon name="folder" className="size-4 text-fg-muted" />
                     <span className="min-w-0">
                       <span className="block truncate">{r.root.split("/").filter(Boolean).pop() ?? "/"}</span>

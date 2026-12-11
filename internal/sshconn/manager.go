@@ -2,6 +2,7 @@
 package sshconn
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+	"github.com/vaclovas2020/matrix/internal/window"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -75,7 +77,10 @@ type Conn struct {
 	Client *ssh.Client
 	SFTP   *sftp.Client
 
-	jump      *ssh.Client
+	jump *ssh.Client
+	// owner is the window that opened the connection: it alone hears about it, and
+	// closing it closes the connection.
+	owner     window.Target
 	closeOnce sync.Once
 	done      chan struct{}
 }
@@ -174,6 +179,17 @@ func (s *Service) Connections() []ConnectionInfo {
 	return out
 }
 
+// WindowClosed closes the connections the window opened. Called by the app, not the frontend.
+//
+//wails:ignore
+func (s *Service) WindowClosed(windowID uint) {
+	for _, c := range s.reg.list() {
+		if window.ID(c.owner) == windowID {
+			s.Disconnect(c.Info.ID)
+		}
+	}
+}
+
 // Disconnect closes a connection.
 func (s *Service) Disconnect(id string) {
 	if c, ok := s.reg.remove(id); ok {
@@ -192,8 +208,12 @@ func (s *Service) ConfirmHostKey(requestID string, accept bool) {
 	}
 }
 
-// Connect opens an SSH connection plus an SFTP session.
-func (s *Service) Connect(req ConnectRequest) ConnectResult {
+// Connect opens an SSH connection plus an SFTP session for the window that asks.
+func (s *Service) Connect(ctx context.Context, req ConnectRequest) ConnectResult {
+	return s.connect(window.From(ctx), req)
+}
+
+func (s *Service) connect(owner window.Target, req ConnectRequest) ConnectResult {
 	host := strings.TrimSpace(req.Host)
 	if host == "" {
 		return ConnectResult{Error: "host is required"}
@@ -216,7 +236,7 @@ func (s *Service) Connect(req ConnectRequest) ConnectResult {
 	addr := net.JoinHostPort(r.hostName, strconv.Itoa(r.port))
 
 	if r.proxyJump != "" {
-		jump, err = s.dialJump(r.proxyJump)
+		jump, err = s.dialJump(r.proxyJump, owner)
 		if err != nil {
 			return ConnectResult{Error: fmt.Sprintf("proxy jump %s: %v", r.proxyJump, err)}
 		}
@@ -237,7 +257,7 @@ func (s *Service) Connect(req ConnectRequest) ConnectResult {
 	cfg := &ssh.ClientConfig{
 		User:            r.user,
 		Auth:            auth,
-		HostKeyCallback: s.hostKeyCallback(),
+		HostKeyCallback: s.hostKeyCallback(owner),
 		Timeout:         15 * time.Second,
 	}
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Minute)) // covers a host key prompt
@@ -286,6 +306,7 @@ func (s *Service) Connect(req ConnectRequest) ConnectResult {
 		Client: client,
 		SFTP:   sftpClient,
 		jump:   jump,
+		owner:  owner,
 		done:   make(chan struct{}),
 	}
 	s.reg.add(c)
@@ -333,12 +354,12 @@ loop:
 	_, stillListed := s.reg.remove(c.Info.ID)
 	c.Close()
 	if stillListed {
-		emit(EventDisconnected, c.Info.ID)
+		emit(c.owner, EventDisconnected, c.Info.ID)
 	}
 }
 
 // dialJump connects to a ProxyJump host using agent/key auth only.
-func (s *Service) dialJump(spec string) (*ssh.Client, error) {
+func (s *Service) dialJump(spec string, owner window.Target) (*ssh.Client, error) {
 	first := strings.Split(spec, ",")[0] // single hop supported
 	u := ""
 	if at := strings.LastIndex(first, "@"); at > 0 {
@@ -355,7 +376,7 @@ func (s *Service) dialJump(spec string) (*ssh.Client, error) {
 	return ssh.Dial("tcp", net.JoinHostPort(r.hostName, strconv.Itoa(r.port)), &ssh.ClientConfig{
 		User:            r.user,
 		Auth:            auth,
-		HostKeyCallback: s.hostKeyCallback(),
+		HostKeyCallback: s.hostKeyCallback(owner),
 		Timeout:         15 * time.Second,
 	})
 }
@@ -424,8 +445,9 @@ func buildAuth(r resolved, req ConnectRequest) ([]ssh.AuthMethod, string, func()
 
 func knownHostsPath() string { return filepath.Join(homeDir(), ".ssh", "known_hosts") }
 
-// hostKeyCallback verifies against ~/.ssh/known_hosts and asks the user about unknown hosts.
-func (s *Service) hostKeyCallback() ssh.HostKeyCallback {
+// hostKeyCallback verifies against ~/.ssh/known_hosts and asks the user, in the window
+// that is connecting, about unknown hosts.
+func (s *Service) hostKeyCallback(owner window.Target) ssh.HostKeyCallback {
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		path := knownHostsPath()
 		if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -457,7 +479,7 @@ func (s *Service) hostKeyCallback() ssh.HostKeyCallback {
 		s.mu.Lock()
 		s.pending[reqID] = ch
 		s.mu.Unlock()
-		emit(EventHostKey, HostKeyPrompt{
+		emit(owner, EventHostKey, HostKeyPrompt{
 			RequestID:   reqID,
 			Host:        hostname,
 			KeyType:     key.Type(),
@@ -501,9 +523,5 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// emit sends an event to the frontend; replaced in tests.
-var emit = func(name string, data any) {
-	if app := application.Get(); app != nil {
-		app.Event.Emit(name, data)
-	}
-}
+// emit sends an event to a window; replaced in tests.
+var emit = window.Emit

@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/base64"
 	"os/exec"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaclovas2020/matrix/internal/window"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -19,7 +21,7 @@ func TestLocalTerminalEchoAndExit(t *testing.T) {
 	exited := make(chan ExitEvent, 1)
 
 	s := NewService(nil)
-	s.emit = func(name string, data any) {
+	s.emit = func(_ window.Target, name string, data any) {
 		switch ev := data.(type) {
 		case DataEvent:
 			b, _ := base64.StdEncoding.DecodeString(ev.Data)
@@ -31,7 +33,7 @@ func TestLocalTerminalEchoAndExit(t *testing.T) {
 		}
 	}
 
-	err := s.Open(OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Cols: 100, Rows: 30,
+	err := s.Open(context.Background(), OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Cols: 100, Rows: 30,
 		Command: "echo hello-$((40+2)); stty size; echo $TERM"})
 	if err != nil {
 		t.Fatal(err)
@@ -63,12 +65,12 @@ func TestFailedCommandExitsUnexpectedly(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	exited := make(chan ExitEvent, 1)
 	s := NewService(nil)
-	s.emit = func(name string, data any) {
+	s.emit = func(_ window.Target, name string, data any) {
 		if ev, ok := data.(ExitEvent); ok {
 			exited <- ev
 		}
 	}
-	if err := s.Open(OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Command: "sleep 3; false"}); err != nil {
+	if err := s.Open(context.Background(), OpenOptions{ID: "t1", Kind: "local", Cwd: t.TempDir(), Command: "sleep 3; false"}); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -51,7 +51,7 @@ export function Mkdir(connID: string, p: string): $CancellablePromise<void> {
 }
 
 /**
- * PickLocal asks the user for a file or folder on this Mac.
+ * PickLocal asks the user for a file or folder on this Mac, in a sheet of the window that asks.
  */
 export function PickLocal(): $CancellablePromise<$models.LocalSelection> {
     return $Call.ByID(2483741672);

@@ -51,6 +51,16 @@ describe("ConnectionPanel", () => {
     expect(SSH.Connect).toHaveBeenCalledWith(expect.objectContaining({ host: "box", user: "me", port: 2222 }));
   });
 
+  it("shows the workspace being reopened at launch as busy", () => {
+    remember(recentRemote, recentLocal);
+    useApp.setState({ restoring: "recent:me@box:/srv/app" });
+    render(<ConnectionPanel />);
+    const button = screen.getByRole("button", { name: /^app/ });
+    expect(button).toHaveTextContent("Connecting…");
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^notes/ })).toBeDisabled();
+  });
+
   it("allows one connection attempt at a time", async () => {
     remember(recentRemote);
     vi.mocked(SSH.Connect).mockReturnValue(new Promise(() => {}) as ReturnType<typeof SSH.Connect>);

@@ -22,7 +22,8 @@ export function Close(id: string): $CancellablePromise<void> {
 }
 
 /**
- * Open starts a shell. Output arrives via "term:data" events; "term:exit" signals the end.
+ * Open starts a shell for the window that asks. Output arrives in that window via
+ * "term:data" events; "term:exit" signals the end.
  */
 export function Open(opts: $models.OpenOptions): $CancellablePromise<void> {
     return $Call.ByID(3425386695, opts);
