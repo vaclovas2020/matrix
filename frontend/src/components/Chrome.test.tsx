@@ -29,6 +29,15 @@ describe("Dialogs", () => {
     expect(screen.queryByText("Name")).not.toBeInTheDocument();
   });
 
+  it("starts each prompt with its own text", async () => {
+    const { answer, user } = await ask(() => promptText("Rename", "a.txt"));
+    expect(screen.getByRole("textbox")).toHaveValue("a.txt");
+    await user.keyboard("{Escape}");
+    expect(await answer).toBeNull();
+    await act(async () => void promptText("Rename", "b.txt"));
+    expect(screen.getByRole("textbox")).toHaveValue("b.txt");
+  });
+
   it("hides what is typed into a password prompt", async () => {
     await ask(() => promptText("Password", "", { secret: true }));
     expect(document.querySelector("input")).toHaveAttribute("type", "password");

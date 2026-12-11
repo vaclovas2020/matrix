@@ -29,8 +29,12 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<Menu | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // For loadTree, which mustn't change with every folder opened. Declared before the
+  // effects that load the tree, so it's up to date when they run.
   const expandedRef = useRef(expanded);
-  expandedRef.current = expanded;
+  useEffect(() => {
+    expandedRef.current = expanded;
+  }, [expanded]);
 
   const load = useCallback(
     async (dir: string): Promise<Entry[]> => {
@@ -56,8 +60,11 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
 
   // Also reloads the expanded folders inside, as far as they still exist.
   const loadTree = useCallback(
-    async (dir: string): Promise<void> => {
-      for (const e of await load(dir)) if (e.isDir && expandedRef.current.has(e.path)) void loadTree(e.path);
+    (dir: string): Promise<void> => {
+      const walk = async (d: string) => {
+        for (const e of await load(d)) if (e.isDir && expandedRef.current.has(e.path)) void walk(e.path);
+      };
+      return walk(dir);
     },
     [load],
   );

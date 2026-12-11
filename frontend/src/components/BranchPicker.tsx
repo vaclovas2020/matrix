@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
 import { errMsg, type Branch } from "../api";
 import { canPullFrom, canPushTo, createBranch, deleteBranch, fetchRemote, listBranches, pull, push, switchBranch, updateBranches, useGit } from "../git";
 import { toast, useApp } from "../store";
@@ -104,6 +104,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
   const [filter, setFilter] = useState("");
   /** Key of the selected item, so that it stays selected when the list changes. Null = the first one. */
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const close = useEffectEvent(onClose);
 
   useEffect(() => {
     // Show what is known right away, then what the remote has now.
@@ -115,7 +116,7 @@ function BranchMenu({ current, onClose }: { current: string; onClose: () => void
       })
       .catch((e) => {
         toast(errMsg(e), true);
-        onClose();
+        close();
       });
     // Loaded once per opening.
   }, []);
