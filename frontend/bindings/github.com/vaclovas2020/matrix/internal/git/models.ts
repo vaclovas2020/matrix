@@ -63,6 +63,11 @@ export interface Status {
     "behind": number;
 
     /**
+     * HasRemote is false if there is nowhere to publish a branch to.
+     */
+    "hasRemote": boolean;
+
+    /**
      * Operation is "merge" or "rebase" while one is waiting to be finished.
      */
     "operation": string;

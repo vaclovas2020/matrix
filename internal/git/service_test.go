@@ -203,15 +203,18 @@ func TestPullAndPush(t *testing.T) {
 
 		// A new branch is created on the remote.
 		must(t, s.CreateBranch(id, work, "topic"))
-		if st := status(t, s, id, work); st.Upstream != "" {
+		if st := status(t, s, id, work); st.Upstream != "" || !st.HasRemote {
 			t.Fatalf("new branch: %+v", st)
 		}
 		must(t, s.Push(id, work))
-		if st := status(t, s, id, work); st.Upstream != "origin/topic" {
+		if st := status(t, s, id, work); st.Upstream != "origin/topic" || !st.HasRemote {
 			t.Fatalf("published branch: %+v", st)
 		}
 
 		git(t, work, "remote", "remove", "origin")
+		if st := status(t, s, id, work); st.HasRemote {
+			t.Fatalf("without a remote: %+v", st)
+		}
 		if err := s.Push(id, work); err == nil || !strings.Contains(err.Error(), "no remote") {
 			t.Fatalf("push without a remote: %v", err)
 		}
