@@ -1,0 +1,47 @@
+// Thin re-exports of the generated Wails bindings.
+export { Service as SSH } from "../bindings/github.com/vaclovas2020/matrix/internal/sshconn";
+export type {
+  ConnectionInfo,
+  ConnectRequest,
+  ConnectResult,
+  Host,
+  HostKeyPrompt,
+} from "../bindings/github.com/vaclovas2020/matrix/internal/sshconn";
+export { Service as FS } from "../bindings/github.com/vaclovas2020/matrix/internal/remotefs";
+export type { Entry, FileContent } from "../bindings/github.com/vaclovas2020/matrix/internal/remotefs";
+export { Service as Git } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
+export type { Branch, FileStatus, Status as GitStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
+export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";
+export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
+export type { Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
+export * as AppEvents from "../bindings/events";
+
+/** Extracts a readable message from a rejected Wails call. */
+export function errMsg(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === "object" && e && "message" in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+export function basename(p: string): string {
+  const parts = p.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "/";
+}
+
+export function dirname(p: string): string {
+  const i = p.lastIndexOf("/");
+  return i <= 0 ? "/" : p.slice(0, i);
+}
+
+/** Whether `path` is somewhere below the folder `dir`. */
+export function isInside(path: string, dir: string): boolean {
+  return path.startsWith(dir === "/" ? "/" : dir + "/");
+}
+
+export function joinPath(dir: string, name: string): string {
+  return dir.endsWith("/") ? dir + name : `${dir}/${name}`;
+}
+
+export function uid(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}

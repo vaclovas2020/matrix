@@ -1,0 +1,165 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"log"
+	"os"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
+)
+
+const (
+	// Repository whose GitHub Releases are the update feed.
+	Repository = "vaclovas2020/matrix"
+	// PublicKey verifies release signatures. Its private half is the
+	// UPDATE_SIGNING_KEY secret used by .github/workflows/release.yml.
+	PublicKey = "fUtKboO7j0bMVzJcCvk8ALuUHNqGbuIY3kloYQfmNdk="
+
+	firstCheckDelay = 15 * time.Second
+	checkEvery      = 6 * time.Hour
+)
+
+var semverRe = regexp.MustCompile(`^\d+\.\d+\.\d+`)
+
+// Status describes the running build and any update waiting for a restart.
+type Status struct {
+	Version string `json:"version"`
+	// Enabled is false for development builds (no release version stamped in).
+	Enabled bool `json:"enabled"`
+	// ReadyVersion is set once a newer version is downloaded, verified and
+	// staged; it is applied by Restart.
+	ReadyVersion string `json:"readyVersion"`
+}
+
+// Service updates the app silently: it checks GitHub Releases at startup and
+// every few hours, downloads and verifies any newer signed release in the
+// background, and stages it. Switching to the new version needs a restart,
+// which only happens when the user asks for it (Restart).
+type Service struct {
+	version string
+	mu      sync.Mutex
+	upd     *updater.Updater
+	ready   string
+	stop    context.CancelFunc
+	lock    *os.File // held while running, see cleanStaging
+}
+
+// NewService creates the update service for the running version ("dev" disables updates).
+func NewService(version string) *Service { return &Service{version: version} }
+
+// Attach configures the app's updater. Call once after application.New.
+func (s *Service) Attach(app *application.App) error {
+	if !semverRe.MatchString(s.version) {
+		return nil // development build
+	}
+	s.cleanOldDownloads()
+	pub, err := ParsePublicKey(PublicKey)
+	if err != nil {
+		return err
+	}
+	provider, err := newSignedProvider(Repository, "", nil)
+	if err != nil {
+		return err
+	}
+	if err := app.Updater.Init(updater.Config{
+		CurrentVersion: s.version,
+		Providers:      []updater.Provider{provider},
+		PublicKey:      pub,
+		Window:         updater.WindowNone, // silent: no update window
+	}); err != nil {
+		return err
+	}
+	app.Event.On(updater.EventUpdateReady, func(e *application.CustomEvent) {
+		if rel, ok := e.Data.(*updater.Release); ok && rel != nil {
+			s.mu.Lock()
+			s.ready = rel.Version
+			s.mu.Unlock()
+		}
+	})
+	app.Event.On(updater.EventError, func(e *application.CustomEvent) {
+		log.Printf("updater: %v", e.Data)
+	})
+	s.mu.Lock()
+	s.upd = app.Updater
+	s.mu.Unlock()
+	return nil
+}
+
+// ServiceStartup starts the background check → download → install loop.
+func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	ctx, s.stop = context.WithCancel(ctx)
+	go func() {
+		wait := firstCheckDelay
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = checkEvery
+			if err := s.checkAndInstall(ctx); err != nil {
+				log.Printf("update: %v", err)
+			}
+		}
+	}()
+	return nil
+}
+
+// ServiceShutdown stops background checks.
+func (s *Service) ServiceShutdown() error {
+	if s.stop != nil {
+		s.stop()
+	}
+	return nil
+}
+
+func (s *Service) updater() *updater.Updater {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.upd
+}
+
+func (s *Service) checkAndInstall(ctx context.Context) error {
+	u := s.updater()
+	if u == nil {
+		return nil
+	}
+	switch u.State() {
+	case updater.StateChecking, updater.StateDownloading, updater.StateVerifying, updater.StateInstalling, updater.StateReady:
+		return nil // busy, or an update is already staged
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	return u.CheckAndInstall(ctx) // WindowNone: checks, then downloads + verifies + stages silently
+}
+
+// Status returns the running version and any staged update.
+func (s *Service) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Status{Version: s.version, Enabled: s.upd != nil, ReadyVersion: s.ready}
+}
+
+// CheckNow runs a check (and silent install) immediately, e.g. from the
+// "Check for Updates…" menu item. It returns the resulting status.
+func (s *Service) CheckNow() (Status, error) {
+	if s.updater() == nil {
+		return s.Status(), errors.New("updates are disabled in development builds")
+	}
+	err := s.checkAndInstall(context.Background())
+	return s.Status(), err
+}
+
+// Restart quits and relaunches into the staged update.
+func (s *Service) Restart() error {
+	u := s.updater()
+	if u == nil || s.Status().ReadyVersion == "" {
+		return errors.New("no update is ready to install")
+	}
+	return u.Restart(context.Background())
+}

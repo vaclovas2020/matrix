@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Foreground glyph for the Icon Composer icon; same geometry as build/appicon.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="636" height="356" viewBox="194 334 636 356">
+  <defs>
+    <linearGradient id="glyph" x1="0" y1="0" x2="1" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(636 356 -356 636 194 334)">
+      <stop offset="0" stop-color="#4af2a1"/>
+      <stop offset="1" stop-color="#1fb8f0"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#glyph)" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M360 370 L230 512 L360 654"/>
+    <path d="M664 370 L794 512 L664 654"/>
+  </g>
+  <rect x="440" y="596" width="144" height="58" rx="16" fill="#e9fff6"/>
+</svg>

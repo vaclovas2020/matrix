@@ -1,0 +1,176 @@
+# Builds and publishes a Matrix release when a version tag is pushed:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# The release contains:
+#   matrix-darwin-universal-arm64-amd64.zip      app bundle used by auto-update
+#   matrix-darwin-universal-arm64-amd64.zip.sig  ed25519 signature of the zip (checked by the app)
+#   Matrix-<version>.pkg                          installer for manual downloads
+#   checksums.txt                                 SHA-256 of the files above
+#
+# The app and the installer are signed with Developer ID and notarized by Apple.
+# Requires the repository secrets listed in README → Releases.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Runs on the maintainer's Mac (self-hosted runner, set up via
+    # Settings → Actions → Runners). To build on GitHub's machines instead,
+    # use: runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64]
+    env:
+      ZIP: matrix-darwin-universal-arm64-amd64.zip
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Read version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a version like v1.2.3"; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Check secrets
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          MACOS_CERTS_P12: ${{ secrets.MACOS_CERTS_P12 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          missing=0
+          for name in UPDATE_SIGNING_KEY MACOS_CERTS_P12 MACOS_CERTS_PASSWORD \
+                      NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set"; missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Stamp version into Info.plist
+        run: |
+          for f in build/darwin/Info.plist build/darwin/Info.dev.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$f"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$f"
+          done
+
+      - name: Test
+        run: go test ./internal/...
+
+      - name: Build universal app
+        run: |
+          wails3 task darwin:package:universal VERSION="$VERSION"
+          lipo -archs bin/matrix.app/Contents/MacOS/matrix
+
+      # A throwaway keychain, so the certificates never stay on the runner.
+      - name: Import signing certificates
+        env:
+          MACOS_CERTS_P12: ${{ secrets.MACOS_CERTS_P12 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          umask 077
+          SIGN_DIR="$RUNNER_TEMP/signing"
+          SIGN_KEYCHAIN="$SIGN_DIR/signing.keychain-db"
+          rm -rf "$SIGN_DIR" && mkdir "$SIGN_DIR"
+          echo "SIGN_DIR=$SIGN_DIR" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN=$SIGN_KEYCHAIN" >> "$GITHUB_ENV"
+          echo "NOTARY_KEY_FILE=$SIGN_DIR/notary.p8" >> "$GITHUB_ENV"
+
+          printf '%s\n' "$NOTARY_KEY_P8" > "$SIGN_DIR/notary.p8"
+          printf '%s' "$MACOS_CERTS_P12" | base64 --decode > "$SIGN_DIR/certs.p12"
+
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$SIGN_KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$SIGN_KEYCHAIN"
+          security unlock-keychain -p "$password" "$SIGN_KEYCHAIN"
+          security import "$SIGN_DIR/certs.p12" -k "$SIGN_KEYCHAIN" -P "$MACOS_CERTS_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild
+          rm "$SIGN_DIR/certs.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$SIGN_KEYCHAIN" > /dev/null
+
+          # codesign only finds keychains on the search list. Cleanup restores it.
+          security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/' > "$SIGN_DIR/keychains.txt"
+          keychains=("$SIGN_KEYCHAIN")
+          while IFS= read -r k; do keychains+=("$k"); done < "$SIGN_DIR/keychains.txt"
+          security list-keychains -d user -s "${keychains[@]}"
+          security find-identity -v "$SIGN_KEYCHAIN"
+
+      - name: Sign, notarize and package
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          rm -rf dist && mkdir dist
+          wails3 task darwin:sign:app SIGN_KEYCHAIN="$SIGN_KEYCHAIN"
+          wails3 task darwin:notarize:app
+          ditto -c -k --keepParent bin/matrix.app "dist/$ZIP"
+          wails3 task darwin:create:pkg VERSION="$VERSION" SIGN_KEYCHAIN="$SIGN_KEYCHAIN"
+          wails3 task darwin:notarize:pkg VERSION="$VERSION"
+          mv "bin/Matrix-$VERSION.pkg" dist/
+
+      - name: Check Gatekeeper accepts the release
+        run: |
+          spctl --assess --verbose=2 --type execute bin/matrix.app
+          spctl --assess --verbose=2 --type install "dist/Matrix-$VERSION.pkg"
+
+      - name: Remove signing certificates
+        if: always()
+        run: |
+          [ -n "$SIGN_DIR" ] || exit 0
+          if [ -s "$SIGN_DIR/keychains.txt" ]; then
+            keychains=()
+            while IFS= read -r k; do keychains+=("$k"); done < "$SIGN_DIR/keychains.txt"
+            security list-keychains -d user -s "${keychains[@]}"
+          fi
+          security delete-keychain "$SIGN_KEYCHAIN" || true
+          rm -rf "$SIGN_DIR"
+
+      - name: Sign update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          go run ./cmd/updatesign sign "dist/$ZIP"
+          # Fails if the secret doesn't match the public key built into the app.
+          go run ./cmd/updatesign verify "dist/$ZIP"
+
+      - name: Checksums
+        working-directory: dist
+        run: shasum -a 256 "$ZIP" "Matrix-$VERSION.pkg" | tee checksums.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE=""
+          [[ "$VERSION" == *-* ]] && PRERELEASE="--prerelease"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Matrix $VERSION" \
+            --generate-notes \
+            --verify-tag $PRERELEASE

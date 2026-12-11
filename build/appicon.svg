@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Matrix app icon source (1024×1024, macOS icon grid: 824px body with shadow). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d3157"/>
+      <stop offset="1" stop-color="#070b16"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.52" r="0.48">
+      <stop offset="0" stop-color="#2ee6a8" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#2ee6a8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4af2a1"/>
+      <stop offset="1" stop-color="#1fb8f0"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <!-- body -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#shine)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="3"/>
+
+  <!-- glyph glow -->
+  <g opacity="0.55" filter="url(#soft)" stroke="#2ee6a8" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M360 370 L230 512 L360 654"/>
+    <path d="M664 370 L794 512 L664 654"/>
+  </g>
+
+  <!-- glyph: ‹ _ › -->
+  <g id="glyph-shapes">
+    <g stroke="url(#glyph)" stroke-width="72" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M360 370 L230 512 L360 654"/>
+      <path d="M664 370 L794 512 L664 654"/>
+    </g>
+    <rect x="440" y="596" width="144" height="58" rx="16" fill="#e9fff6"/>
+  </g>
+</svg>

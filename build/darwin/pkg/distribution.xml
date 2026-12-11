@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The version placeholder is filled in by `wails3 task darwin:create:pkg`. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Matrix</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="12.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="matrix"/>
+    </choices-outline>
+    <choice id="matrix" title="Matrix" visible="false">
+        <pkg-ref id="com.vaclovas2020.matrix.pkg"/>
+    </choice>
+    <pkg-ref id="com.vaclovas2020.matrix.pkg" version="@VERSION@" onConclusion="none">component.pkg</pkg-ref>
+</installer-gui-script>

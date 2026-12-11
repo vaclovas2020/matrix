@@ -1,0 +1,193 @@
+import { useEffect, useRef } from "react";
+import { monaco } from "../monaco-setup";
+import * as buffers from "../buffers";
+import { closeFile, closeTerminal, moveTerminal, termKey, useApp, type TermTab } from "../store";
+import { monacoTheme, useSystemDark } from "../theme";
+import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
+import { Icon } from "./ui";
+
+export function EditorArea() {
+  const files = useApp((s) => s.files);
+  const active = useApp((s) => s.active);
+  const allTerms = useApp((s) => s.terms);
+  const terms = allTerms.filter((t) => t.place === "editor");
+  const activeFile = files.find((f) => f.path === active);
+  const activeTerm = terms.find((t) => termKey(t.id) === active);
+
+  return (
+    <div className="relative flex h-full flex-col bg-app">
+      {files.length + terms.length > 0 && (
+        <div className="flex h-9 shrink-0 overflow-x-auto bg-panel [&::-webkit-scrollbar]:h-1">
+          {files.map((f) => {
+            const isActive = f.path === active;
+            return (
+              <div
+                key={f.path}
+                title={f.path}
+                onClick={() => useApp.setState({ active: f.path })}
+                onAuxClick={(e) => e.button === 1 && void closeFile(f.path)}
+                className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
+                  isActive ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
+                }`}
+              >
+                <span className="truncate">{f.name}</span>
+                <button
+                  className="grid size-5 place-items-center rounded hover:bg-hover"
+                  title="Close (⌘W)"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void closeFile(f.path);
+                  }}
+                >
+                  {f.dirty ? (
+                    <span className="size-2 rounded-full bg-fg group-hover:hidden" />
+                  ) : null}
+                  <Icon name="close" className={`size-3.5 ${f.dirty ? "hidden group-hover:block" : isActive ? "" : "invisible group-hover:visible"}`} />
+                </button>
+              </div>
+            );
+          })}
+          {terms.map((t) => (
+            <TermTabButton key={t.id} tab={t} active={t === activeTerm} />
+          ))}
+        </div>
+      )}
+      <div className="relative min-h-0 flex-1">
+        <CodeEditor path={activeFile && !activeFile.notice ? activeFile.path : null} />
+        {activeFile?.notice && (
+          <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
+        )}
+        {!activeFile && !activeTerm && <EmptyState />}
+        {terms.map((t) => (
+          <TerminalView key={t.id} id={t.id} visible={t === activeTerm} />
+        ))}
+      </div>
+      <TermDropZone place="editor" />
+    </div>
+  );
+}
+
+/** Tab of a terminal shown in the main area. */
+function TermTabButton({ tab, active }: { tab: TermTab; active: boolean }) {
+  const button = `grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`;
+  return (
+    <div
+      {...termDragProps(tab.id)}
+      onClick={() => useApp.setState({ active: termKey(tab.id) })}
+      onAuxClick={(e) => e.button === 1 && closeTerminal(tab.id)}
+      className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
+        active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
+      }`}
+    >
+      <Icon name={tab.title.startsWith("claude") ? "sparkle" : "terminal"} className="size-3.5" />
+      <span className={`truncate ${tab.exited ? "line-through opacity-60" : ""}`}>{tab.title}</span>
+      <button
+        className={button}
+        title="Move to terminal panel"
+        onClick={(e) => {
+          e.stopPropagation();
+          moveTerminal(tab.id, "panel");
+        }}
+      >
+        <Icon name="moveDown" className="size-3.5" />
+      </button>
+      <button
+        className={button}
+        title="Kill terminal (⌘W)"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeTerminal(tab.id);
+        }}
+      >
+        <Icon name="close" className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** One Monaco editor instance; switching tabs swaps models and restores per-file view state. */
+function CodeEditor({ path }: { path: string | null }) {
+  const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const current = useRef<string | null>(null);
+  const dark = useSystemDark();
+
+  useEffect(() => {
+    const ed = monaco.editor.create(host.current!, {
+      model: null,
+      automaticLayout: true,
+      fontFamily: '"SF Mono", Menlo, Monaco, monospace',
+      fontSize: 13,
+      minimap: { enabled: true },
+      scrollBeyondLastLine: false,
+      renderWhitespace: "selection",
+      bracketPairColorization: { enabled: true },
+      smoothScrolling: true,
+      tabSize: 4,
+      detectIndentation: true,
+    });
+    editor.current = ed;
+    const report = () => {
+      const pos = ed.getPosition();
+      const model = ed.getModel();
+      useApp.setState({
+        cursor: pos ? { line: pos.lineNumber, col: pos.column } : null,
+        language: model?.getLanguageId() ?? "",
+      });
+    };
+    const subs = [ed.onDidChangeCursorPosition(report), ed.onDidChangeModel(report)];
+    return () => {
+      subs.forEach((s) => s.dispose());
+      ed.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    monaco.editor.setTheme(monacoTheme(dark));
+  }, [dark]);
+
+  useEffect(() => {
+    const ed = editor.current;
+    if (!ed) return;
+    if (current.current) {
+      const prev = buffers.get(current.current);
+      if (prev) prev.viewState = ed.saveViewState();
+    }
+    current.current = path;
+    const buf = path ? buffers.get(path) : undefined;
+    ed.setModel(buf?.model ?? null);
+    if (buf?.viewState) ed.restoreViewState(buf.viewState);
+    if (buf) ed.focus();
+    if (!buf) useApp.setState({ cursor: null, language: "" });
+  }, [path]);
+
+  return <div ref={host} className="absolute inset-0" />;
+}
+
+function EmptyState() {
+  const conn = useApp((s) => s.conn);
+  const root = useApp((s) => s.root);
+  const hint = !conn ? "Open a local file or folder, or connect to a host from the sidebar" : !root ? "Open a remote folder" : "Select a file to edit";
+  return (
+    <div className="absolute inset-0 grid place-items-center bg-app">
+      <div className="flex flex-col items-center gap-3 text-fg-muted">
+        <span className="text-2xl font-light tracking-[0.3em] text-fg/40">MATRIX</span>
+        <span>{hint}</span>
+        <dl className="mt-2 grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[12px]">
+          <dt className="text-right font-mono">⌘O</dt>
+          <dd>Open local file or folder</dd>
+          <dt className="text-right font-mono">⌘S</dt>
+          <dd>Save</dd>
+          <dt className="text-right font-mono">⌘W</dt>
+          <dd>Close tab</dd>
+          <dt className="text-right font-mono">⌘B</dt>
+          <dd>Toggle sidebar</dd>
+          <dt className="text-right font-mono">⌃`</dt>
+          <dd>Toggle terminal</dd>
+          <dt className="text-right font-mono">⌃⇧`</dt>
+          <dd>New terminal</dd>
+        </dl>
+      </div>
+    </div>
+  );
+}

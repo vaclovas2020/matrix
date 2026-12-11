@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+/* Palette follows the OS appearance (prefers-color-scheme). Used as Tailwind colors:
+   bg-panel, text-fg-muted, border-line, ... */
+:root {
+  color-scheme: light dark;
+  --c-app: #ffffff;
+  --c-panel: #f3f3f3;
+  --c-panel-2: #ececec;
+  --c-titlebar: #dddddd;
+  --c-line: #d4d4d4;
+  --c-hover: #e8e8e8;
+  --c-selected: #d6e4f5;
+  --c-fg: #3b3b3b;
+  --c-fg-muted: #717171;
+  --c-accent: #005fb8;
+  --c-accent-hover: #0258a8;
+  --c-status: #007acc;
+  --c-danger: #c72e2e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-app: #1e1e1e;
+    --c-panel: #252526;
+    --c-panel-2: #2d2d2d;
+    --c-titlebar: #323233;
+    --c-line: #3c3c3c;
+    --c-hover: #2a2d2e;
+    --c-selected: #37373d;
+    --c-fg: #cccccc;
+    --c-fg-muted: #8b8b8b;
+    --c-accent: #0e639c;
+    --c-accent-hover: #1177bb;
+    --c-status: #007acc;
+    --c-danger: #f14c4c;
+  }
+}
+
+@theme inline {
+  --color-app: var(--c-app);
+  --color-panel: var(--c-panel);
+  --color-panel-2: var(--c-panel-2);
+  --color-titlebar: var(--c-titlebar);
+  --color-line: var(--c-line);
+  --color-hover: var(--c-hover);
+  --color-selected: var(--c-selected);
+  --color-fg: var(--c-fg);
+  --color-fg-muted: var(--c-fg-muted);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-status: var(--c-status);
+  --color-danger: var(--c-danger);
+}
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", Menlo, Monaco, "Courier New", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply h-full overflow-hidden bg-app font-sans text-[13px] text-fg select-none;
+  }
+  input,
+  textarea {
+    @apply select-text;
+  }
+  ::-webkit-scrollbar {
+    @apply size-2.5;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-fg/20 hover:bg-fg/35;
+  }
+}
+
+@utility drag-region {
+  --wails-draggable: drag;
+}
+@utility no-drag {
+  --wails-draggable: no-drag;
+}
+
+/* Resize handles from react-resizable-panels */
+[data-separator] {
+  @apply bg-line transition-colors;
+}
+[data-separator="hover"],
+[data-separator="active"] {
+  @apply bg-status;
+}

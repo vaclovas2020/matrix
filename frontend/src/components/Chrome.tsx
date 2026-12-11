@@ -1,0 +1,164 @@
+// Window chrome: title bar, status bar, modal dialogs and toasts.
+import { useEffect, useRef, useState } from "react";
+import { isLocal, termKey, toggleTerminal, useApp } from "../store";
+import { restartToUpdate } from "../updates";
+import { Button, Icon, inputClass } from "./ui";
+
+export function TitleBar() {
+  const conn = useApp((s) => s.conn);
+  const root = useApp((s) => s.root);
+  const target = useApp((s) => s.target);
+  const active = useApp((s) => s.active);
+  const term = useApp((s) => s.terms.find((t) => termKey(t.id) === s.active));
+  const name = term?.title ?? active?.split("/").pop();
+  const where = isLocal(conn) ? root : root ? `${conn?.label ?? target?.host ?? ""}:${root}` : conn?.label;
+  return (
+    <div className="drag-region flex h-[38px] shrink-0 items-center justify-center border-b border-line bg-titlebar pl-20 text-[12px] text-fg-muted">
+      <span className="truncate">{[name, where, "Matrix"].filter(Boolean).join(" — ")}</span>
+    </div>
+  );
+}
+
+export function StatusBar() {
+  const conn = useApp((s) => s.conn);
+  const root = useApp((s) => s.root);
+  const cursor = useApp((s) => s.cursor);
+  const language = useApp((s) => s.language);
+  const terminalOpen = useApp((s) => s.terminalOpen);
+  const update = useApp((s) => s.update);
+  const lost = !conn && !!root;
+  return (
+    <div className={`flex h-[22px] shrink-0 items-center gap-3 px-2 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>
+      <span className="flex items-center gap-1">
+        <Icon name={isLocal(conn) ? "folder" : "server"} className="size-3.5" />
+        {conn ? conn.label : lost ? "Disconnected" : "Not connected"}
+      </span>
+      <span className="flex-1" />
+      {update.ready && (
+        <button
+          className="flex items-center gap-1 rounded bg-white/20 px-1.5 font-medium hover:bg-white/30"
+          onClick={() => void restartToUpdate()}
+          title={`Matrix ${update.ready} has been downloaded. Restart to start using it.`}
+        >
+          <Icon name="refresh" className="size-3.5" />
+          Restart to update
+        </button>
+      )}
+      {cursor && (
+        <span>
+          Ln {cursor.line}, Col {cursor.col}
+        </span>
+      )}
+      {language && <span className="capitalize">{language}</span>}
+      <button className="flex items-center gap-1 hover:opacity-80" onClick={() => toggleTerminal()} title="Toggle terminal (⌃`)">
+        <Icon name="terminal" className="size-3.5" />
+        {terminalOpen ? "Hide terminal" : "Terminal"}
+      </button>
+    </div>
+  );
+}
+
+export function Dialogs() {
+  const dialog = useApp((s) => s.dialog);
+  const [value, setValue] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (dialog?.kind === "prompt") {
+      setValue(dialog.initial);
+      requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        // Select the name without its extension, like Finder.
+        const dot = dialog.initial.lastIndexOf(".");
+        el.setSelectionRange(0, dot > 0 ? dot : dialog.initial.length);
+      });
+    }
+  }, [dialog]);
+
+  useEffect(() => {
+    if (!dialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        dialog.resolve(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dialog]);
+
+  if (!dialog) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={() => dialog.resolve(null)}>
+      <div className="w-[440px] max-w-[90vw] rounded-lg bg-panel p-4 shadow-2xl ring-1 ring-line" onMouseDown={(e) => e.stopPropagation()}>
+        <h2 className="mb-2 font-semibold text-fg">{dialog.title}</h2>
+        {dialog.kind === "prompt" ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              dialog.resolve(value);
+            }}
+          >
+            {dialog.label && <p className="mb-2 truncate text-[12px] text-fg-muted" title={dialog.label}>{dialog.label}</p>}
+            <input
+              ref={inputRef}
+              className={inputClass}
+              type={dialog.secret ? "password" : "text"}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => dialog.resolve(null)}>Cancel</Button>
+              <Button type="submit" variant="primary">
+                OK
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="text-fg">{dialog.message}</p>
+            {dialog.detail && (
+              <pre className="mt-2 max-h-40 overflow-auto rounded bg-app p-2 font-mono text-[11px] whitespace-pre-wrap text-fg-muted select-text">
+                {dialog.detail}
+              </pre>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              {dialog.buttons.map((b) => (
+                <Button
+                  key={b.id}
+                  autoFocus={b.primary}
+                  variant={b.danger ? "danger" : b.primary ? "primary" : "secondary"}
+                  onClick={() => dialog.resolve(b.id)}
+                >
+                  {b.label}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Toast() {
+  const toast = useApp((s) => s.toast);
+  if (!toast) return null;
+  return (
+    <div
+      key={toast.id}
+      className={`fixed right-4 bottom-8 z-[110] max-w-md rounded-md px-3 py-2 text-[12px] shadow-xl ring-1 select-text ${
+        toast.error ? "bg-panel-2 text-danger ring-danger/50" : "bg-panel-2 text-fg ring-line"
+      }`}
+      onClick={() => useApp.setState({ toast: null })}
+    >
+      {toast.text}
+    </div>
+  );
+}

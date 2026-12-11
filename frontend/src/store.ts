@@ -1,0 +1,543 @@
+import { create } from "zustand";
+import { FS, SSH, Term, basename, errMsg, isInside, uid, type ConnectionInfo } from "./api";
+
+/** What the user asked to connect to (host may be a ~/.ssh/config alias). */
+export interface Target {
+  host: string;
+  user: string;
+  port: number;
+}
+import * as buffers from "./buffers";
+import * as terminals from "./terminals";
+
+/** Stands in for an SSH connection when a folder on this Mac is open (id = LocalID in Go). */
+const LOCAL: ConnectionInfo = { id: "local", label: "This Mac", host: "", user: "", port: 0, home: "" };
+
+export function isLocal(conn: ConnectionInfo | null): boolean {
+  return conn?.id === LOCAL.id;
+}
+
+export interface OpenFile {
+  path: string;
+  name: string;
+  mtime: number;
+  dirty: boolean;
+  /** Set when the file can't be edited (binary / too large). */
+  notice?: string;
+}
+
+export interface TermTab {
+  id: string;
+  kind: "local" | "remote";
+  title: string;
+  exited: boolean;
+  /** Where the tab is shown: the bottom panel, or the main area next to the file tabs. */
+  place: TermPlace;
+}
+
+export type SidebarView = "files" | "git";
+
+export type TermPlace = "panel" | "editor";
+
+/** Key of a terminal's tab in the main area. File tabs use their path, which starts with "/". */
+export const termKey = (id: string) => `term:${id}`;
+
+export interface DialogButton {
+  id: string;
+  label: string;
+  primary?: boolean;
+  danger?: boolean;
+}
+
+export type Dialog =
+  | { kind: "prompt"; title: string; label?: string; initial: string; secret?: boolean; resolve: (v: string | null) => void }
+  | { kind: "confirm"; title: string; message: string; detail?: string; buttons: DialogButton[]; resolve: (id: string | null) => void };
+
+interface State {
+  conn: ConnectionInfo | null;
+  target: Target | null;
+  root: string | null;
+  files: OpenFile[];
+  /** Current tab of the main area: a file path, or termKey(id) for a terminal shown there. */
+  active: string | null;
+  terms: TermTab[];
+  /** Current tab of the terminal panel. */
+  activeTerm: string | null;
+  /** Terminal whose tab is being dragged. */
+  draggingTerm: string | null;
+  terminalOpen: boolean;
+  /** What the sidebar shows, and whether it is shown at all. */
+  sidebarView: SidebarView;
+  sidebarOpen: boolean;
+  /** Changes when files were added or removed by something other than the file tree. */
+  treeVersion: number;
+  cursor: { line: number; col: number } | null;
+  language: string;
+  dialog: Dialog | null;
+  toast: { id: string; text: string; error: boolean } | null;
+  /** Running version and any update downloaded in the background, waiting for a restart. */
+  update: { version: string; enabled: boolean; ready: string; busy: boolean };
+}
+
+export const useApp = create<State>(() => ({
+  conn: null,
+  target: null,
+  root: null,
+  files: [],
+  active: null,
+  terms: [],
+  activeTerm: null,
+  draggingTerm: null,
+  terminalOpen: false,
+  sidebarView: "files",
+  sidebarOpen: true,
+  treeVersion: 0,
+  cursor: null,
+  language: "",
+  dialog: null,
+  toast: null,
+  update: { version: "", enabled: false, ready: "", busy: false },
+}));
+
+const set = useApp.setState;
+const get = useApp.getState;
+
+/** Selector: the live SSH connection, or null when disconnected or working locally. */
+export const remoteConn = (s: State) => (isLocal(s.conn) ? null : s.conn);
+
+const inPlace = (terms: TermTab[], place: TermPlace) => terms.filter((t) => t.place === place);
+
+/** Tabs of the main area in display order: files, then terminals. */
+const mainTabs = (s: Pick<State, "files" | "terms">) => [
+  ...s.files.map((f) => f.path),
+  ...inPlace(s.terms, "editor").map((t) => termKey(t.id)),
+];
+
+/** The tab to show after `current` left `before`: the same one if it's still there, else its neighbour. */
+function nextTab(before: string[], after: string[], current: string | null): string | null {
+  if (current === null || after.includes(current)) return current;
+  const idx = before.indexOf(current);
+  return after[idx] ?? after[after.length - 1] ?? null;
+}
+
+// ---------- feedback ----------
+
+let toastTimer: number | undefined;
+export function toast(text: string, error = false) {
+  set({ toast: { id: uid(), text, error } });
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => set({ toast: null }), error ? 6000 : 2500);
+}
+
+export function promptText(title: string, initial = "", opts: { label?: string; secret?: boolean } = {}) {
+  return new Promise<string | null>((resolve) =>
+    set({ dialog: { kind: "prompt", title, initial, ...opts, resolve: (v) => (set({ dialog: null }), resolve(v)) } }),
+  );
+}
+
+export function confirmDialog(title: string, message: string, buttons: DialogButton[], detail?: string) {
+  return new Promise<string | null>((resolve) =>
+    set({ dialog: { kind: "confirm", title, message, detail, buttons, resolve: (v) => (set({ dialog: null }), resolve(v)) } }),
+  );
+}
+
+// ---------- sidebar ----------
+
+export function toggleSidebar(open = !get().sidebarOpen) {
+  set({ sidebarOpen: open });
+}
+
+/** Shows a view in the sidebar, or hides the sidebar if that view is already shown. */
+export function selectSidebarView(view: SidebarView) {
+  set((s) => ({ sidebarView: view, sidebarOpen: !(s.sidebarOpen && s.sidebarView === view) }));
+}
+
+export function refreshTree() {
+  set((s) => ({ treeVersion: s.treeVersion + 1 }));
+}
+
+// ---------- workspace ----------
+
+export function setConnection(conn: ConnectionInfo, target: Target) {
+  set({ conn, target });
+}
+
+/** Shows a folder of `conn`; ignored if the workspace was switched while it was being resolved. */
+export function openFolder(conn: ConnectionInfo, path: string) {
+  if (get().conn?.id !== conn.id) return;
+  set({ root: path });
+  rememberRecent();
+}
+
+let picking = false;
+
+/** Asks for a file or folder on this Mac and opens it. A file opens together with its folder. */
+export async function openLocal() {
+  if (picking) return;
+  picking = true;
+  try {
+    const { root, file } = await FS.PickLocal();
+    if (root) await openLocalFolder(root, file);
+  } catch (e) {
+    toast(`Cannot open: ${errMsg(e)}`, true);
+  } finally {
+    picking = false;
+  }
+}
+
+/** Replaces the current workspace with a local folder, unless `file` is already inside it. */
+export async function openLocalFolder(root: string, file = "") {
+  const s = get();
+  const inWorkspace =
+    isLocal(s.conn) && !!s.root && (root === s.root || (!!file && isInside(file, s.root)));
+  if (!inWorkspace) {
+    if (s.target) {
+      const choice = await confirmDialog(
+        "Close remote workspace?",
+        `Opening local files disconnects from ${s.conn?.label ?? s.target.host} and closes its terminals.`,
+        [
+          { id: "close", label: "Disconnect & Open", primary: true },
+          { id: "cancel", label: "Cancel" },
+        ],
+      );
+      if (choice !== "close") return;
+    }
+    if (!(await disconnect())) return;
+    set({ conn: LOCAL });
+    openFolder(LOCAL, root);
+  }
+  if (file) await openFile(file);
+}
+
+/** Closes the workspace: editors and remote terminals. Returns false if the user cancelled. */
+export async function disconnect(): Promise<boolean> {
+  const { conn, root } = get();
+  if (!conn && !root) return true;
+  if (!(await confirmDiscardAll())) return false;
+  for (const f of get().files) buffers.dispose(f.path);
+  for (const t of get().terms.filter((t) => t.kind === "remote")) closeTerminal(t.id);
+  set((s) => ({
+    files: [],
+    // Local terminals in the main area stay open.
+    active: nextTab(mainTabs(s), mainTabs({ files: [], terms: s.terms }), s.active),
+    root: null,
+    conn: null,
+    target: null,
+    cursor: null,
+    language: "",
+  }));
+  if (conn && !isLocal(conn)) await SSH.Disconnect(conn.id).catch(() => {});
+  return true;
+}
+
+/** Called when the backend reports a dropped connection. */
+export function connectionLost(id: string) {
+  if (get().conn?.id !== id) return;
+  toast("Connection lost. Unsaved changes are kept — reconnect to save them.", true);
+  set({ conn: null });
+}
+
+// ---------- recent workspaces ----------
+
+export interface Recent extends Target {
+  label: string;
+  root: string;
+  /** A folder on this Mac; the host fields are empty. */
+  local?: boolean;
+}
+
+const RECENT_KEY = "matrix.recent";
+
+export function loadRecent(): Recent[] {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as Recent[];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecent() {
+  const { conn, target, root } = get();
+  if (!conn || !root) return;
+  let entry: Recent;
+  if (isLocal(conn)) entry = { host: "", user: "", port: 0, label: conn.label, root, local: true };
+  else if (target) entry = { ...target, label: conn.label, root };
+  else return;
+  const list = loadRecent().filter((r) => !(r.label === entry.label && r.root === entry.root));
+  localStorage.setItem(RECENT_KEY, JSON.stringify([entry, ...list].slice(0, 12)));
+}
+
+export function forgetRecent(r: Recent) {
+  const list = loadRecent().filter((x) => !(x.label === r.label && x.root === r.root));
+  localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+}
+
+// ---------- files ----------
+
+export async function openFile(path: string) {
+  const { conn, files } = get();
+  if (!conn) return;
+  if (files.some((f) => f.path === path)) {
+    set({ active: path });
+    return;
+  }
+  try {
+    const fc = await FS.ReadFile(conn.id, path);
+    // The workspace may have been switched meanwhile; the same path there is another file.
+    if (get().conn?.id !== conn.id) return;
+    let notice: string | undefined;
+    if (fc.tooLarge) notice = `This file is too large to edit (${(fc.size / 1048576).toFixed(1)} MB).`;
+    else if (fc.binary) notice = "This file is binary or uses an unsupported text encoding.";
+    else buffers.create(path, fc.content, (dirty) => markDirty(path, dirty));
+    // Another click may have opened it meanwhile.
+    if (get().files.some((f) => f.path === path)) return set({ active: path });
+    set((s) => ({
+      files: [...s.files, { path, name: basename(path), mtime: fc.mtime, dirty: false, notice }],
+      active: path,
+    }));
+  } catch (e) {
+    toast(`Cannot open ${basename(path)}: ${errMsg(e)}`, true);
+  }
+}
+
+function markDirty(path: string, dirty: boolean) {
+  set((s) => ({ files: s.files.map((f) => (f.path === path && f.dirty !== dirty ? { ...f, dirty } : f)) }));
+}
+
+export async function saveFile(path = get().active ?? "", force = false): Promise<boolean> {
+  const { conn, files } = get();
+  const file = files.find((f) => f.path === path);
+  if (!file || file.notice) return false;
+  if (!conn) {
+    toast("Not connected — reconnect to save.", true);
+    return false;
+  }
+  const { content, version } = buffers.snapshot(path);
+  try {
+    const res = await FS.WriteFile(conn.id, path, content, force ? 0 : file.mtime);
+    if (res.conflict) {
+      const choice = await confirmDialog(
+        isLocal(conn) ? "File changed on disk" : "File changed on the server",
+        `${file.name} was modified ${isLocal(conn) ? "by another program" : "on the remote host"} since you opened it.`,
+        [
+          { id: "overwrite", label: "Overwrite", danger: true },
+          { id: "reload", label: "Discard mine & reload" },
+          { id: "cancel", label: "Cancel", primary: true },
+        ],
+      );
+      if (choice === "overwrite") return saveFile(path, true);
+      if (choice === "reload") await reloadFile(path);
+      return false;
+    }
+    buffers.markSaved(path, version);
+    // Still dirty if the user kept typing while the save was in flight.
+    const dirty = buffers.isDirty(path);
+    set((s) => ({ files: s.files.map((f) => (f.path === path ? { ...f, mtime: res.mtime, dirty } : f)) }));
+    return true;
+  } catch (e) {
+    toast(`Save failed: ${errMsg(e)}`, true);
+    return false;
+  }
+}
+
+export async function reloadFile(path: string) {
+  const { conn } = get();
+  if (!conn) return;
+  try {
+    const fc = await FS.ReadFile(conn.id, path);
+    if (fc.binary || fc.tooLarge) throw new Error("file is no longer editable text");
+    buffers.replaceContent(path, fc.content);
+    set((s) => ({ files: s.files.map((f) => (f.path === path ? { ...f, mtime: fc.mtime, dirty: false } : f)) }));
+  } catch (e) {
+    toast(`Reload failed: ${errMsg(e)}`, true);
+  }
+}
+
+/** Brings open editors under `dir` up to date after git changed files. Unsaved edits are kept. */
+export async function syncOpenFiles(dir: string) {
+  const { conn } = get();
+  if (!conn) return;
+  const sameText = (a: string, b: string) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
+  const open = get().files.filter((f) => !f.dirty && isInside(f.path, dir));
+  await Promise.all(
+    open.map(async (file) => {
+      const { path } = file;
+      const fc = await FS.ReadFile(conn.id, path).catch((e) =>
+        // Local disk and SFTP word it differently.
+        /no such file|does not exist/i.test(errMsg(e)) ? ("gone" as const) : null,
+      );
+      const now = get().files.find((f) => f.path === path);
+      if (!fc || get().conn?.id !== conn.id || !now || now.dirty) return;
+      if (fc === "gone") return fileDeleted(path);
+      const editable = !fc.binary && !fc.tooLarge;
+      if (editable === !!file.notice) return fileDeleted(path); // can't be shown the same way any more
+      // Times are in whole seconds, so also compare the text.
+      if (editable && (fc.mtime !== now.mtime || !sameText(buffers.snapshot(path).content, fc.content))) {
+        buffers.replaceContent(path, fc.content);
+        set((s) => ({ files: s.files.map((f) => (f.path === path ? { ...f, mtime: fc.mtime, dirty: false } : f)) }));
+      }
+    }),
+  );
+}
+
+export async function closeFile(path: string) {
+  const file = get().files.find((f) => f.path === path);
+  if (!file) return;
+  if (file.dirty) {
+    const choice = await confirmDialog("Unsaved changes", `Save changes to ${file.name}?`, [
+      { id: "save", label: "Save", primary: true },
+      { id: "discard", label: "Don't Save", danger: true },
+      { id: "cancel", label: "Cancel" },
+    ]);
+    if (choice === "save" && !(await saveFile(path))) return;
+    if (choice !== "save" && choice !== "discard") return;
+  }
+  buffers.dispose(path);
+  set((s) => {
+    const files = s.files.filter((f) => f.path !== path);
+    return { files, active: nextTab(mainTabs(s), mainTabs({ files, terms: s.terms }), s.active) };
+  });
+}
+
+/** Paths under `oldPath` were renamed to `newPath` on disk: retarget open editors. */
+export function fileRenamed(oldPath: string, newPath: string) {
+  const map = (p: string) => (p === oldPath ? newPath : p.startsWith(oldPath + "/") ? newPath + p.slice(oldPath.length) : p);
+  for (const f of get().files) {
+    const np = map(f.path);
+    if (np !== f.path) buffers.rename(f.path, np, (dirty) => markDirty(np, dirty));
+  }
+  set((s) => ({
+    files: s.files.map((f) => ({ ...f, path: map(f.path), name: basename(map(f.path)) })),
+    active: s.active ? map(s.active) : null,
+  }));
+}
+
+/** Files under `path` were deleted on disk: close their editors without prompting. */
+export function fileDeleted(path: string) {
+  const gone = (p: string) => p === path || p.startsWith(path + "/");
+  for (const f of get().files) if (gone(f.path)) buffers.dispose(f.path);
+  set((s) => {
+    const files = s.files.filter((f) => !gone(f.path));
+    return { files, active: nextTab(mainTabs(s), mainTabs({ files, terms: s.terms }), s.active) };
+  });
+}
+
+export async function confirmDiscardAll(): Promise<boolean> {
+  const dirty = get().files.filter((f) => f.dirty);
+  if (!dirty.length) return true;
+  const choice = await confirmDialog(
+    "Unsaved changes",
+    `${dirty.length} file(s) have unsaved changes.`,
+    [
+      { id: "save", label: "Save All", primary: true },
+      { id: "discard", label: "Discard", danger: true },
+      { id: "cancel", label: "Cancel" },
+    ],
+    dirty.map((f) => f.path).join("\n"),
+  );
+  if (choice === "save") {
+    for (const f of dirty) if (!(await saveFile(f.path))) return false;
+    return true;
+  }
+  return choice === "discard";
+}
+
+// ---------- terminals ----------
+
+/** Where new terminals run: on the remote host when connected, else on this Mac. */
+export function defaultTermKind(): "local" | "remote" {
+  return remoteConn(get()) ? "remote" : "local";
+}
+
+export function toggleTerminal(open = !get().terminalOpen) {
+  set({ terminalOpen: open });
+  if (open && inPlace(get().terms, "panel").length === 0) void newTerminal(defaultTermKind());
+}
+
+export async function newTerminal(kind: "local" | "remote", command?: string) {
+  const { root } = get();
+  const conn = remoteConn(get());
+  if (kind === "remote" && !conn) {
+    toast("Connect to a host to open a remote terminal.", true);
+    return;
+  }
+  const id = uid();
+  const n = get().terms.filter((t) => t.kind === kind).length + 1;
+  const base = command ? "claude" : kind === "remote" ? (conn?.label ?? "remote") : "local";
+  const tab: TermTab = { id, kind, title: `${base}${n > 1 && !command ? ` (${n})` : ""}`, exited: false, place: "panel" };
+  const { cols, rows } = terminals.create(id, (unexpected) => (unexpected ? markExited(id) : closeExited(id)));
+  set((s) => ({ terms: [...s.terms, tab], activeTerm: id, terminalOpen: true }));
+  try {
+    await Term.Open({
+      id,
+      kind,
+      connId: kind === "remote" ? conn!.id : "",
+      // The open folder, if it's on the machine this terminal runs on.
+      cwd: kind === "remote" || isLocal(get().conn) ? (root ?? "") : "",
+      cols,
+      rows,
+      command: command ?? "",
+    });
+    terminals.focus(id);
+  } catch (e) {
+    terminals.writeln(id, `\r\n\x1b[31mFailed to start terminal: ${errMsg(e)}\x1b[0m`);
+    markExited(id);
+  }
+}
+
+/** Closes the tab of a shell that ended by itself, without taking focus from where the user is. */
+function closeExited(id: string) {
+  const focused = terminals.hasFocus(id) ? null : document.activeElement;
+  closeTerminal(id);
+  if (!(focused instanceof HTMLElement) || focused === document.body) return;
+  // The tab shown in its place focuses itself on the next frame, so restore after that.
+  requestAnimationFrame(() => requestAnimationFrame(() => focused.focus()));
+}
+
+/** Keeps the tab open, so its output shows why the shell ended. */
+function markExited(id: string) {
+  set((s) => ({ terms: s.terms.map((t) => (t.id === id ? { ...t, exited: true } : t)) }));
+}
+
+export function closeTerminal(id: string) {
+  void Term.Close(id).catch(() => {});
+  terminals.dispose(id);
+  set((s) => withTerms(s, s.terms.filter((t) => t.id !== id)));
+}
+
+/** Replaces the terminal list, keeping the current tab of both areas valid. */
+function withTerms(s: State, terms: TermTab[]) {
+  const ids = (list: TermTab[]) => inPlace(list, "panel").map((t) => t.id);
+  return {
+    terms,
+    active: nextTab(mainTabs(s), mainTabs({ files: s.files, terms }), s.active),
+    activeTerm: nextTab(ids(s.terms), ids(terms), s.activeTerm),
+    terminalOpen: ids(terms).length > 0 && s.terminalOpen,
+  };
+}
+
+/** Moves a terminal tab between the panel and the main area. Its shell keeps running. */
+export function moveTerminal(id: string, place: TermPlace) {
+  set((s) => {
+    const tab = s.terms.find((t) => t.id === id);
+    if (!tab || tab.place === place) return { draggingTerm: null };
+    // The moved tab goes last in its new area and becomes the current one there.
+    const next = withTerms(s, [...s.terms.filter((t) => t.id !== id), { ...tab, place }]);
+    const shown = place === "editor" ? { active: termKey(id) } : { activeTerm: id, terminalOpen: true };
+    return { ...next, ...shown, draggingTerm: null };
+  });
+}
+
+/** Closes the current tab of the main area. */
+export function closeActiveTab() {
+  const { active, terms } = get();
+  if (!active) return;
+  const term = terms.find((t) => termKey(t.id) === active);
+  if (term) closeTerminal(term.id);
+  else void closeFile(active);
+}
+
+/** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */
+export function openClaude() {
+  return newTerminal(defaultTermKind(), "claude");
+}
