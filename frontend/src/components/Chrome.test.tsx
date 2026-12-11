@@ -1,9 +1,14 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Term } from "../api";
 import { confirmDialog, promptText, toast, useApp } from "../store";
 import { openFileTab, remote, target, termTab } from "../test/fixtures";
+import * as terminals from "../terminals";
 import { Dialogs, StatusBar, TitleBar, Toast } from "./Chrome";
+
+vi.mock("../buffers");
+vi.mock("../terminals");
 
 beforeEach(() => useApp.setState(useApp.getInitialState(), true));
 
@@ -66,6 +71,18 @@ describe("StatusBar", () => {
     expect(screen.queryByText("Restart to update")).not.toBeInTheDocument();
     act(() => useApp.setState({ update: { version: "1.0.0", enabled: true, ready: "1.1.0", busy: false } }));
     expect(screen.getByText("Restart to update")).toBeInTheDocument();
+  });
+
+  it("opens Claude Code in the main area", async () => {
+    vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
+    useApp.setState({ conn: remote, target, root: "/repo" });
+    render(<StatusBar />);
+    await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", cwd: "/repo", command: "claude" }));
+    const { terms, active, activeTerm, terminalOpen } = useApp.getState();
+    expect(terms).toMatchObject([{ title: "claude", place: "editor" }]);
+    // The terminal panel stays closed.
+    expect({ active, activeTerm, terminalOpen }).toEqual({ active: `term:${terms[0].id}`, activeTerm: null, terminalOpen: false });
   });
 });
 

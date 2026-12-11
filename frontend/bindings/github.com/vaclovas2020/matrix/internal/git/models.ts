@@ -72,4 +72,10 @@ export interface Status {
      */
     "operation": string;
     "files": FileStatus[] | null;
+
+    /**
+     * Ignored lists ignored files and folders, relative to the repository root. An ignored
+     * folder stands for everything in it.
+     */
+    "ignored": string[] | null;
 }
