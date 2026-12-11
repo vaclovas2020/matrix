@@ -504,4 +504,3 @@ var emit = func(name string, data any) {
 		app.Event.Emit(name, data)
 	}
 }
-

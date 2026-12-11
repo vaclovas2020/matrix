@@ -12,9 +12,9 @@ import (
 )
 
 type localSession struct {
-	f       *os.File
-	cmd     *exec.Cmd
-	once    sync.Once
+	f    *os.File
+	cmd  *exec.Cmd
+	once sync.Once
 }
 
 func (l *localSession) Write(p []byte) (int, error) { return l.f.Write(p) }

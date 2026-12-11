@@ -61,6 +61,17 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Lists the Go files that gofmt would change and fails if there are any.
+      - name: Format
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$files" ]; then
+            echo "These files need gofmt:"
+            echo "$files"
+            echo "::error::Run gofmt -w on the files above"
+            exit 1
+          fi
+
       # The server tag leaves out Wails' window code, which needs GTK on Linux.
       - name: Test
         env:
