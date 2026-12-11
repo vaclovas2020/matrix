@@ -232,6 +232,7 @@ describe("terminals", () => {
     const { id } = state().terms[0];
     expect(Term.Open).toHaveBeenCalledWith({ id, kind: "remote", connId: "c1", cwd: "/repo", cols: 80, rows: 24, command: "" });
     expect(state()).toMatchObject({ activeTerm: id, terminalOpen: true });
+    expect(terminals.started).toHaveBeenCalledWith(id);
   });
 
   it("a local terminal doesn't start in a remote folder", async () => {
