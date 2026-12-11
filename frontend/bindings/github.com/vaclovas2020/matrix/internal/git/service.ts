@@ -16,7 +16,8 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * Branches lists branches to switch to, most recently used first, local before remote.
+ * Branches lists branches to switch to, most recently used first, local before remote, and
+ * then the tags, newest first.
  */
 export function Branches(connID: string, root: string): $CancellablePromise<$models.Branch[] | null> {
     return $Call.ByID(1451915819, connID, root);
@@ -78,6 +79,20 @@ export function DeleteRemoteBranch(connID: string, root: string, branch: $models
 }
 
 /**
+ * DeleteRemoteTag deletes a tag from a remote.
+ */
+export function DeleteRemoteTag(connID: string, root: string, remote: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(2768110918, connID, root, remote, name);
+}
+
+/**
+ * DeleteTag deletes a tag from this repository, and reports the remotes that still have it.
+ */
+export function DeleteTag(connID: string, root: string, name: string): $CancellablePromise<$models.DeletedTag> {
+    return $Call.ByID(1259721216, connID, root, name);
+}
+
+/**
  * Fetch updates what is known about the branches of every remote, and forgets those that
  * were deleted there. Local branches and files are not touched.
  */
@@ -121,7 +136,8 @@ export function Status(connID: string, dir: string): $CancellablePromise<$models
 }
 
 /**
- * Switch checks out a branch. A remote branch gets a local one that tracks it.
+ * Switch checks out a branch. A remote branch gets a local one that tracks it. A tag is
+ * checked out as a detached HEAD.
  */
 export function Switch(connID: string, root: string, branch: $models.Branch): $CancellablePromise<void> {
     return $Call.ByID(1645963571, connID, root, branch);

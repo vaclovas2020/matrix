@@ -148,6 +148,61 @@ describe("staging", () => {
   });
 });
 
+describe("deleting a tag", () => {
+  const answer = async (title: string, id: string) => {
+    const d = await dialog();
+    expect(d.title).toBe(title);
+    d.resolve(id);
+  };
+
+  it("asks first, and does nothing if cancelled", async () => {
+    const deleting = git.deleteTag("v1");
+    await answer("Delete tag “v1”?", "cancel");
+    await deleting;
+    expect(Git.DeleteTag).not.toHaveBeenCalled();
+  });
+
+  it("offers to delete the tag from the remotes that have it", async () => {
+    vi.mocked(Git.DeleteTag).mockResolvedValue({ remotes: ["origin", "fork"] });
+    const deleting = git.deleteTag("v1");
+    await answer("Delete tag “v1”?", "delete");
+    await answer("Delete “v1” from origin and fork too?", "delete");
+    await deleting;
+    expect(Git.DeleteTag).toHaveBeenCalledExactlyOnceWith("c1", "/repo", "v1");
+    expect(vi.mocked(Git.DeleteRemoteTag).mock.calls).toEqual([
+      ["c1", "/repo", "origin", "v1"],
+      ["c1", "/repo", "fork", "v1"],
+    ]);
+  });
+
+  it("keeps the remote tag if asked to", async () => {
+    vi.mocked(Git.DeleteTag).mockResolvedValue({ remotes: ["origin"] });
+    const deleting = git.deleteTag("v1");
+    await answer("Delete tag “v1”?", "delete");
+    await answer("Delete “v1” from origin too?", "keep");
+    await deleting;
+    expect(Git.DeleteRemoteTag).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask about remotes that don't have the tag", async () => {
+    vi.mocked(Git.DeleteTag).mockResolvedValue({ remotes: [] });
+    const deleting = git.deleteTag("v1");
+    await answer("Delete tag “v1”?", "delete");
+    await deleting;
+    expect(useApp.getState().dialog).toBeNull();
+    expect(Git.DeleteRemoteTag).not.toHaveBeenCalled();
+  });
+
+  it("shows why it failed", async () => {
+    vi.mocked(Git.DeleteTag).mockRejectedValue(new Error("tag 'v1' not found."));
+    const deleting = git.deleteTag("v1");
+    await answer("Delete tag “v1”?", "delete");
+    expect(await dialog()).toMatchObject({ title: "Could not delete v1", detail: "tag 'v1' not found." });
+    await deleting;
+    expect(Git.DeleteRemoteTag).not.toHaveBeenCalled();
+  });
+});
+
 describe("deleting a branch", () => {
   const answer = async (title: string, id: string) => {
     const d = await dialog();

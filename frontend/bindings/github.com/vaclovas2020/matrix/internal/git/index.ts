@@ -11,6 +11,7 @@ export type {
     Commit,
     CommitFile,
     DeletedBranch,
+    DeletedTag,
     FileDiff,
     FileStatus,
     RemoteBranch,

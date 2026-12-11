@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Git } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
-import { branch, deferred, gitStatus, remote } from "../test/fixtures";
+import { branch, deferred, gitStatus, remote, tag } from "../test/fixtures";
 import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 
 beforeEach(() => {
@@ -58,6 +58,38 @@ describe("BranchPicker", () => {
     expect(dialog.title).toBe("Delete branch “fix”?");
     dialog.resolve("delete");
     await vi.waitFor(() => expect(Git.DeleteBranch).toHaveBeenCalledWith("c1", "/repo", "fix", false));
+  });
+
+  it("lists tags after the branches and switches to the one clicked", async () => {
+    vi.mocked(Git.Branches).mockResolvedValue([branch("main"), branch("feature"), tag("v2"), tag("main")]);
+    const { user } = await open();
+    expect(items()).toEqual(["feature", "v2", "main"]);
+    await user.click(screen.getByRole("button", { name: "v2" }));
+    expect(Git.Switch).toHaveBeenCalledWith("c1", "/repo", tag("v2"));
+  });
+
+  it("deletes a tag after asking", async () => {
+    vi.mocked(Git.Branches).mockResolvedValue([branch("main"), branch("feature"), tag("v1")]);
+    vi.mocked(Git.DeleteTag).mockResolvedValue({ remotes: [] });
+    const { user } = await open();
+    await user.click(screen.getByRole("button", { name: "Delete tag v1" }));
+    const dialog = await vi.waitUntil(() => useApp.getState().dialog);
+    expect(dialog.title).toBe("Delete tag “v1”?");
+    dialog.resolve("delete");
+    await vi.waitFor(() => expect(Git.DeleteTag).toHaveBeenCalledWith("c1", "/repo", "v1"));
+  });
+
+  it("can create a branch named like a tag", async () => {
+    vi.mocked(Git.Branches).mockResolvedValue([branch("main"), branch("feature"), tag("v1")]);
+    const { user } = await open();
+    await user.keyboard("v1");
+    expect(items()).toEqual(["v1", "Create branch “v1”"]);
+  });
+
+  it("names the tag that HEAD is detached at", () => {
+    useGit.setState({ status: gitStatus({ branch: "", tag: "v1" }) });
+    render(<BranchPicker />);
+    expect(screen.getByRole("button", { name: "Detached at v1" })).toBeInTheDocument();
   });
 
   it("doesn't offer to delete the default branch", async () => {

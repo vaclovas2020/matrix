@@ -2,7 +2,7 @@
 // commit message and running commands survive switching the sidebar to the file tree.
 import { useEffect } from "react";
 import { create } from "zustand";
-import { Git, basename, errMsg, isInside, type Branch, type DeletedBranch, type FileStatus, type GitStatus } from "./api";
+import { Git, basename, errMsg, isInside, type Branch, type DeletedBranch, type DeletedTag, type FileStatus, type GitStatus } from "./api";
 import { confirmDialog, refreshTree, saveFile, syncOpenFiles, toast, useApp } from "./store";
 
 interface GitState {
@@ -252,6 +252,39 @@ async function deleteBranchFinish(name: string, deleted: DeletedBranch | null) {
   if (await run("delete", `Could not delete ${where}`, (id, root) => settled().then(() => Git.DeleteRemoteBranch(id, root, remote)))) {
     toast(`Deleted ${where}`);
   }
+}
+
+/** Deletes a tag after asking. Then offers to delete it from the remotes that still have it. */
+export async function deleteTag(name: string) {
+  const sure = await confirmDialog(`Delete tag “${name}”?`, "The tag is deleted from this repository.", [
+    { id: "delete", label: "Delete", danger: true },
+    { id: "cancel", label: "Cancel" },
+  ]);
+  if (sure !== "delete") return;
+  let deleted: DeletedTag | null = null;
+  // Waits for a background fetch, which can bring the tag back.
+  await run("delete", `Could not delete ${name}`, async (id, root) => {
+    deleted = await settled().then(() => Git.DeleteTag(id, root, name));
+  });
+  const remotes = (deleted as DeletedTag | null)?.remotes;
+  if (!remotes) return;
+  toast(`Deleted tag ${name}`);
+  if (!remotes.length) return;
+  const where = remotes.join(" and ");
+  const choice = await confirmDialog(
+    `Delete “${name}” from ${where} too?`,
+    `The tag still exists on ${where}. Deleting it there removes it for everyone who uses the remote.`,
+    [
+      { id: "delete", label: "Delete from Remote", danger: true },
+      { id: "keep", label: "Keep" },
+    ],
+  );
+  if (choice !== "delete") return;
+  const deleting = (id: string, root: string) =>
+    settled().then(async () => {
+      for (const remote of remotes) await Git.DeleteRemoteTag(id, root, remote, name);
+    });
+  if (await run("delete", `Could not delete ${name} from ${where}`, deleting)) toast(`Deleted tag ${name} from ${where}`);
 }
 
 export async function listBranches(): Promise<Branch[]> {

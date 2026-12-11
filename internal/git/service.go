@@ -40,6 +40,8 @@ type Status struct {
 	Root string `json:"root"`
 	// Branch is empty when HEAD is detached.
 	Branch string `json:"branch"`
+	// Tag names a tag that HEAD is detached at, if any. Empty while rebasing.
+	Tag    string `json:"tag"`
 	Commit string `json:"commit"` // short hash; empty before the first commit
 	// Upstream is empty if the branch has none yet, or if it's gone from the remote.
 	Upstream string `json:"upstream"`
@@ -55,10 +57,12 @@ type Status struct {
 	Ignored []string `json:"ignored"`
 }
 
-// Branch is a local branch, or a remote one that has no local counterpart yet.
+// Branch is a local branch, a remote one that has no local counterpart yet, or a tag.
 type Branch struct {
 	Name   string `json:"name"` // remote branches include the remote: "origin/main"
 	Remote bool   `json:"remote"`
+	// Tag is set for a tag. Switching to it detaches HEAD there.
+	Tag bool `json:"tag"`
 	// Default marks the local branch that a remote's HEAD points at, such as main. Usually it's
 	// protected on the remote too, so it can't be deleted here. Without a remote HEAD, as in a
 	// repository that was pushed rather than cloned, main and master count as default.
@@ -116,6 +120,12 @@ type DeletedBranch struct {
 	// Remote is the branch the deleted one was pushed to or came from, if the remote still
 	// has it.
 	Remote *RemoteBranch `json:"remote"`
+}
+
+// DeletedTag is what DeleteTag did.
+type DeletedTag struct {
+	// Remotes still have the tag, as far as they could be asked.
+	Remotes []string `json:"remotes"`
 }
 
 // Service is the Wails-bound git service. Methods take the connection ID (or
@@ -197,16 +207,26 @@ func (s *Service) Push(connID, root string) error {
 	return r.push()
 }
 
-// Branches lists branches to switch to, most recently used first, local before remote.
+// Branches lists branches to switch to, most recently used first, local before remote, and
+// then the tags, newest first.
 func (s *Service) Branches(connID, root string) ([]Branch, error) {
 	r, err := s.repo(connID, root)
 	if err != nil {
 		return nil, err
 	}
-	return r.branches()
+	branches, err := r.branches()
+	if err != nil {
+		return nil, err
+	}
+	tags, err := r.tags()
+	if err != nil {
+		return nil, err
+	}
+	return append(branches, tags...), nil
 }
 
-// Switch checks out a branch. A remote branch gets a local one that tracks it.
+// Switch checks out a branch. A remote branch gets a local one that tracks it. A tag is
+// checked out as a detached HEAD.
 func (s *Service) Switch(connID, root string, branch Branch) error {
 	r, err := s.repo(connID, root)
 	if err != nil {
@@ -323,6 +343,24 @@ func (s *Service) DeleteRemoteBranch(connID, root string, branch RemoteBranch) e
 	return r.deleteRemoteBranch(branch)
 }
 
+// DeleteTag deletes a tag from this repository, and reports the remotes that still have it.
+func (s *Service) DeleteTag(connID, root, name string) (DeletedTag, error) {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return DeletedTag{}, err
+	}
+	return r.deleteTag(name)
+}
+
+// DeleteRemoteTag deletes a tag from a remote.
+func (s *Service) DeleteRemoteTag(connID, root, remote, name string) error {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return err
+	}
+	return r.deleteRemoteTag(remote, name)
+}
+
 func (s *Service) repo(connID, dir string) (repo, error) {
 	if connID == remotefs.LocalID {
 		return repo{localRunner{}, dir}, nil
@@ -396,6 +434,12 @@ func (r repo) status() (Status, error) {
 	}
 	if _, err := r.query("rev-parse", "--quiet", "--verify", ref); err == nil {
 		st.Operation = operation
+	}
+	if st.Branch == "" && st.Commit != "" && st.Operation == "" {
+		// Fails if no tag points at HEAD.
+		if out, err := r.query("describe", "--tags", "--exact-match", "HEAD"); err == nil {
+			st.Tag = strings.TrimSpace(out)
+		}
 	}
 	return st, nil
 }
@@ -588,9 +632,28 @@ func (r repo) branches() ([]Branch, error) {
 	return append(local, remote...), nil
 }
 
+// tags lists the tags, newest first.
+func (r repo) tags() ([]Branch, error) {
+	out, err := r.query("for-each-ref", "--sort=-creatordate", "--format=%(refname)", "refs/tags")
+	if err != nil {
+		return nil, err
+	}
+	tags := []Branch{}
+	for line := range strings.Lines(out) {
+		if name, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "refs/tags/"); ok {
+			tags = append(tags, Branch{Name: name, Tag: true})
+		}
+	}
+	return tags, nil
+}
+
 func (r repo) switchTo(b Branch) error {
 	if strings.HasPrefix(b.Name, "-") {
 		return fmt.Errorf("invalid branch name %q", b.Name)
+	}
+	if b.Tag {
+		// The full ref, in case a branch has the same name.
+		return r.action("", "checkout", "--detach", "refs/tags/"+b.Name, "--")
 	}
 	if b.Remote {
 		return r.action("", "checkout", "--track", b.Name)
@@ -692,6 +755,34 @@ func (r repo) deleteRemoteBranch(b RemoteBranch) error {
 		return fmt.Errorf("invalid remote branch %s/%s", b.Remote, b.Name)
 	}
 	return r.action("", "push", b.Remote, "--delete", "refs/heads/"+b.Name)
+}
+
+func (r repo) deleteTag(name string) (DeletedTag, error) {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return DeletedTag{}, fmt.Errorf("invalid tag name %q", name)
+	}
+	if err := r.action("", "tag", "-d", name); err != nil {
+		return DeletedTag{}, err
+	}
+	out, err := r.query("remote")
+	if err != nil {
+		return DeletedTag{}, err
+	}
+	remotes := []string{}
+	for _, remote := range strings.Fields(out) {
+		// Remotes that can't be asked, e.g. offline, are left out.
+		if _, err := r.query("ls-remote", "--exit-code", "--tags", remote, "refs/tags/"+name); err == nil {
+			remotes = append(remotes, remote)
+		}
+	}
+	return DeletedTag{Remotes: remotes}, nil
+}
+
+func (r repo) deleteRemoteTag(remote, name string) error {
+	if remote == "" || name == "" || strings.HasPrefix(remote, "-") || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid remote tag %s %s", remote, name)
+	}
+	return r.action("", "push", remote, "--delete", "refs/tags/"+name)
 }
 
 func boolInt(b bool) int {
