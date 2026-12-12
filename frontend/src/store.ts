@@ -201,6 +201,8 @@ export async function openFolder(conn: ConnectionInfo, path: string) {
   restoringTabs++;
   try {
     set({ sidebarView: session.sidebarView === "git" ? "git" : "files", sidebarOpen: session.sidebarOpen !== false });
+    // Its shells are gone: an open panel gets a new one in this workspace.
+    if (typeof session.terminalOpen === "boolean") toggleTerminal(session.terminalOpen);
     await restoreTabs(conn, path, session);
   } finally {
     restoringTabs--;
@@ -277,7 +279,6 @@ export async function disconnect(): Promise<boolean> {
   forgetLast();
   for (const f of get().files) buffers.dispose(f.path);
   for (const d of get().diffs) diffs.dispose(d.key);
-  for (const t of get().terms.filter((t) => t.kind === "remote")) closeTerminal(t.id);
   set((s) => ({
     files: [],
     diffs: [],
@@ -289,6 +290,8 @@ export async function disconnect(): Promise<boolean> {
     cursor: null,
     language: "",
   }));
+  // After the workspace is closed, so its session keeps the terminal panel as it was.
+  for (const t of get().terms.filter((t) => t.kind === "remote")) closeTerminal(t.id);
   if (conn && !isLocal(conn)) await SSH.Disconnect(conn.id).catch(() => {});
   return true;
 }
@@ -401,6 +404,8 @@ interface Session {
   active: string | null;
   sidebarView: SidebarView;
   sidebarOpen: boolean;
+  /** Whether the terminal panel is open; missing in sessions saved before it was remembered. */
+  terminalOpen?: boolean;
 }
 
 /** Sessions by recentKey() of their workspace. */
@@ -429,7 +434,7 @@ function saveSession(s: State = get()) {
   if (!key) return;
   const active = s.files.some((f) => f.path === s.active) ? s.active : null;
   const sessions = loadSessions();
-  sessions[key] = { files: s.files.map((f) => f.path), active, sidebarView: s.sidebarView, sidebarOpen: s.sidebarOpen };
+  sessions[key] = { files: s.files.map((f) => f.path), active, sidebarView: s.sidebarView, sidebarOpen: s.sidebarOpen, terminalOpen: s.terminalOpen };
   storeSessions(sessions);
 }
 
@@ -438,8 +443,9 @@ useApp.subscribe((s, prev) => {
     s.files !== prev.files ||
     s.active !== prev.active ||
     s.sidebarView !== prev.sidebarView ||
-    s.sidebarOpen !== prev.sidebarOpen;
-  // Closing the workspace clears root together with the tabs, so its session is kept.
+    s.sidebarOpen !== prev.sidebarOpen ||
+    s.terminalOpen !== prev.terminalOpen;
+  // Closing the workspace clears root before anything else changes, so its session is kept.
   if (changed && s.root === prev.root) saveSession(s);
 });
 
