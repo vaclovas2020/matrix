@@ -24,6 +24,7 @@ const paths = {
   sidebar: "M2.5 3h11v10h-11zM6.5 3v10",
   trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9",
   diff: "M5 2.5v5M2.5 5h5M8.5 12.5h5M12 2.5l-8 11",
+  save: "M3 2.5h8l2.5 2.5v8.5h-11zM5 2.5v3.5h5V2.5M5 13.5V9.5h6v4",
 } as const;
 
 export type IconName = keyof typeof paths;

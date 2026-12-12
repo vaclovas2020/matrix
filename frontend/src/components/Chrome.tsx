@@ -1,7 +1,7 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
 import { useGitRefresh } from "../git";
-import { isLocal, openClaude, remoteConn, termKey, toggleTerminal, useApp } from "../store";
+import { isLocal, openClaude, remoteConn, setAutoSave, termKey, toggleTerminal, useApp } from "../store";
 import { restartToUpdate } from "../updates";
 import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 import { Button, Icon, inputClass } from "./ui";
@@ -29,6 +29,7 @@ export function StatusBar() {
   const language = useApp((s) => s.language);
   const terminalOpen = useApp((s) => s.terminalOpen);
   const update = useApp((s) => s.update);
+  const autoSave = useApp((s) => s.autoSave);
   const remote = useApp(remoteConn);
   const lost = !conn && !!root;
   useGitRefresh();
@@ -62,6 +63,15 @@ export function StatusBar() {
         </span>
       )}
       {language && <span className="capitalize">{language}</span>}
+      <button
+        className={`flex items-center gap-1 hover:opacity-80 ${autoSave ? "" : "opacity-60"}`}
+        onClick={() => setAutoSave(!autoSave)}
+        aria-pressed={autoSave}
+        title={autoSave ? "Auto Save is on: edited files are saved a second after you stop typing" : "Auto Save is off: save with ⌘S"}
+      >
+        <Icon name="save" className="size-3.5" />
+        {autoSave ? "Auto Save: On" : "Auto Save: Off"}
+      </button>
       <button
         className="flex items-center gap-1 hover:opacity-80"
         onClick={() => void openClaude("editor")}
