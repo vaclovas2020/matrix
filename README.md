@@ -1,5 +1,7 @@
 # Matrix
 
+![Matrix Main Window](Screenshot.png)
+
 A macOS code editor for working on remote machines over SSH and on local files, built with [Wails 3](https://v3.wails.io) (Go) and React 19 + TypeScript 7.
 
 - **SSH workspaces**: connect to hosts from `~/.ssh/config` or type `user@host:port`. It tries ssh-agent and your `~/.ssh` keys first, then asks for a key passphrase or password if it needs one. Unknown host keys are shown for you to confirm and are added to `~/.ssh/known_hosts`. A changed key is refused. `ProxyJump` works for a single hop.
