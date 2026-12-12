@@ -3,6 +3,7 @@ import { basename } from "../api";
 import { reconnect } from "../connect";
 import { refreshStatus } from "../git";
 import { disconnect, isLocal, openLocal, refreshTree, useApp } from "../store";
+import { ClaudePanel } from "./ClaudePanel";
 import { ConnectionPanel, FolderPicker } from "./ConnectionPanel";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
@@ -22,6 +23,11 @@ export function Sidebar() {
       {view === "git" && (
         <div className="flex min-h-0 flex-1 flex-col">
           <GitPanel />
+        </div>
+      )}
+      {view === "claude" && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ClaudePanel />
         </div>
       )}
     </div>

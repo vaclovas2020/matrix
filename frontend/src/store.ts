@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { FS, SSH, Term, basename, errMsg, isInside, uid, type ConnectionInfo, type FileContent } from "./api";
+import { FS, SSH, Term, basename, errMsg, isInside, uid, type ClaudeSession, type ConnectionInfo, type FileContent } from "./api";
 
 /** What the user asked to connect to (host may be a ~/.ssh/config alias). */
 export interface Target {
@@ -34,6 +34,8 @@ export interface TermTab {
   exited: boolean;
   /** Where the tab is shown: the bottom panel, or the main area next to the file tabs. */
   place: TermPlace;
+  /** The Claude Code session the terminal resumed. */
+  session?: string;
 }
 
 /** How a file changed, shown in the main area: in a commit, or not committed yet. */
@@ -49,7 +51,9 @@ export interface DiffTab {
   staged: boolean;
 }
 
-export type SidebarView = "files" | "git";
+export type SidebarView = "files" | "git" | "claude";
+
+const sidebarViews: SidebarView[] = ["files", "git", "claude"];
 
 export type TermPlace = "panel" | "editor";
 
@@ -206,7 +210,7 @@ export async function openFolder(conn: ConnectionInfo, path: string) {
   if (!session) return;
   restoringTabs++;
   try {
-    set({ sidebarView: session.sidebarView === "git" ? "git" : "files", sidebarOpen: session.sidebarOpen !== false });
+    set({ sidebarView: sidebarViews.includes(session.sidebarView) ? session.sidebarView : "files", sidebarOpen: session.sidebarOpen !== false });
     // Its shells are gone: an open panel gets a new one in this workspace.
     if (typeof session.terminalOpen === "boolean") toggleTerminal(session.terminalOpen);
     await restoreTabs(conn, path, session);
@@ -708,7 +712,12 @@ export function toggleTerminal(open = !get().terminalOpen) {
 const showTerm = (id: string, place: TermPlace) =>
   place === "editor" ? { active: termKey(id) } : { activeTerm: id, terminalOpen: true };
 
-export async function newTerminal(kind: "local" | "remote", command?: string, place: TermPlace = "panel") {
+export async function newTerminal(
+  kind: "local" | "remote",
+  command?: string,
+  place: TermPlace = "panel",
+  opts: { title?: string; session?: string } = {},
+) {
   const { root } = get();
   const conn = remoteConn(get());
   if (kind === "remote" && !conn) {
@@ -718,7 +727,8 @@ export async function newTerminal(kind: "local" | "remote", command?: string, pl
   const id = uid();
   const n = get().terms.filter((t) => t.kind === kind).length + 1;
   const base = command ? "claude" : kind === "remote" ? (conn?.label ?? "remote") : "local";
-  const tab: TermTab = { id, kind, title: `${base}${n > 1 && !command ? ` (${n})` : ""}`, exited: false, place };
+  const title = opts.title ?? `${base}${n > 1 && !command ? ` (${n})` : ""}`;
+  const tab: TermTab = { id, kind, title, exited: false, place, ...(opts.session && { session: opts.session }) };
   const { cols, rows } = terminals.create(id, (unexpected) => (unexpected ? markExited(id) : closeExited(id)));
   set((s) => ({ terms: [...s.terms, tab], ...showTerm(id, place) }));
   try {
@@ -811,4 +821,79 @@ export function closeDiff(key: string) {
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */
 export function openClaude(place: TermPlace = "panel") {
   return newTerminal(defaultTermKind(), "claude", place);
+}
+
+/** Whether a terminal tab runs Claude Code. */
+export const isClaudeTab = (t: TermTab) => !!t.session || t.title.startsWith("claude");
+
+/**
+ * Continues a Claude Code session of the open folder in a tab of the main area, or shows the
+ * tab already running it. It runs where the session was listed from: the remote host when connected.
+ */
+export function resumeClaude(session: Pick<ClaudeSession, "id" | "title">) {
+  const open = get().terms.find((t) => t.session === session.id && !t.exited);
+  if (open) {
+    set(showTerm(open.id, open.place));
+    terminals.focus(open.id);
+    return Promise.resolve();
+  }
+  return newTerminal(defaultTermKind(), `claude --resume ${session.id}`, "editor", { title: session.title, session: session.id });
+}
+
+/** Running tabs of Claude Code where the open folder is: all of them, or those resuming `session`. */
+const claudeTabs = (session?: string) =>
+  get().terms.filter((t) => !t.exited && t.kind === defaultTermKind() && (session ? t.session === session : isClaudeTab(t)));
+
+/**
+ * Deletes a Claude Code session of the open folder, once the user agrees; a tab running it is
+ * closed first, so it doesn't write the session again. Resolves to whether it was deleted.
+ */
+export async function removeClaudeSession(session: Pick<ClaudeSession, "id" | "title">): Promise<boolean> {
+  const { conn, root } = get();
+  if (!conn || !root) return false;
+  const tabs = claudeTabs(session.id);
+  const choice = await confirmDialog(
+    "Remove Claude session?",
+    `“${session.title}” is deleted and can't be resumed any more.${tabs.length ? " Its tab is closed." : ""}`,
+    [
+      { id: "remove", label: "Remove", danger: true },
+      { id: "cancel", label: "Cancel", primary: true },
+    ],
+  );
+  if (choice !== "remove") return false;
+  for (const t of tabs) closeTerminal(t.id);
+  try {
+    await FS.DeleteClaudeSession(conn.id, root, session.id);
+    return true;
+  } catch (e) {
+    toast(`Cannot remove the session: ${errMsg(e)}`, true);
+    return false;
+  }
+}
+
+/** Deletes every Claude Code session of the open folder, once the user agrees, closing Claude tabs first. */
+export async function removeAllClaudeSessions(): Promise<boolean> {
+  const { conn, root } = get();
+  if (!conn || !root) return false;
+  const tabs = claudeTabs();
+  const choice = await confirmDialog(
+    "Remove all Claude sessions?",
+    `Every Claude session of ${basename(root)} is deleted and can't be resumed any more.${
+      tabs.length ? ` ${tabs.length === 1 ? "The open Claude tab is" : `The ${tabs.length} open Claude tabs are`} closed.` : ""
+    }`,
+    [
+      { id: "remove", label: "Remove All", danger: true },
+      { id: "cancel", label: "Cancel", primary: true },
+    ],
+  );
+  if (choice !== "remove") return false;
+  for (const t of tabs) closeTerminal(t.id);
+  try {
+    const n = await FS.DeleteClaudeSessions(conn.id, root);
+    toast(`Removed ${n} Claude session${n === 1 ? "" : "s"}.`);
+  } catch (e) {
+    toast(`Cannot remove all sessions: ${errMsg(e)}`, true);
+  }
+  // Some may be gone even when others failed.
+  return true;
 }

@@ -27,3 +27,10 @@ it("hides and shows the sidebar without changing the view", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
   expect(useApp.getState()).toMatchObject({ sidebarView: "git", sidebarOpen: true });
 });
+
+it("shows the Claude sessions", async () => {
+  render(<ActivityBar />);
+  await userEvent.click(screen.getByRole("button", { name: "Claude" }));
+  expect(useApp.getState()).toMatchObject({ sidebarView: "claude", sidebarOpen: true });
+  expect(pressed()).toEqual(["Claude"]);
+});

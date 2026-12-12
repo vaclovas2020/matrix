@@ -4,6 +4,7 @@ import { Icon, type IconName } from "./ui";
 const views: { view: SidebarView; icon: IconName; title: string }[] = [
   { view: "files", icon: "folder", title: "Files" },
   { view: "git", icon: "branch", title: "Git" },
+  { view: "claude", icon: "sparkle", title: "Claude" },
 ];
 
 /** Icon menu at the left edge: picks what the sidebar shows, and hides it. */

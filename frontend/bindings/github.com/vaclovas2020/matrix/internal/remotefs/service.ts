@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ClaudeSessions lists the Claude Code sessions that ran in root, newest first. They are the
+ * ones on the machine of the connection, under ~/.claude/projects.
+ */
+export function ClaudeSessions(connID: string, root: string): $CancellablePromise<$models.ClaudeSession[] | null> {
+    return $Call.ByID(1797582939, connID, root);
+}
+
+/**
  * CreateFile creates an empty file; fails if it exists.
  */
 export function CreateFile(connID: string, p: string): $CancellablePromise<void> {
@@ -26,6 +34,22 @@ export function CreateFile(connID: string, p: string): $CancellablePromise<void>
  */
 export function Delete(connID: string, p: string): $CancellablePromise<void> {
     return $Call.ByID(3476775879, connID, p);
+}
+
+/**
+ * DeleteClaudeSession removes a Claude Code session of root, and what Claude Code keeps
+ * alongside it.
+ */
+export function DeleteClaudeSession(connID: string, root: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(3109807735, connID, root, id);
+}
+
+/**
+ * DeleteClaudeSessions removes every Claude Code session that ClaudeSessions would list for
+ * root, not only the most recent ones. It returns how many it removed.
+ */
+export function DeleteClaudeSessions(connID: string, root: string): $CancellablePromise<number> {
+    return $Call.ByID(3484096588, connID, root);
 }
 
 /**
