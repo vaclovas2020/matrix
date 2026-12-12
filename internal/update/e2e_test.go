@@ -93,6 +93,7 @@ func (g gatedProvider) Check(ctx context.Context, req updater.CheckRequest) (*up
 }
 
 func TestCheckNowReportsTheStagedUpdate(t *testing.T) {
+	fakeCodesign(t, 0, "")
 	seed, pubB64, _ := GenerateKey()
 	pub, _ := ParsePublicKey(pubB64)
 	s := &Service{version: "1.0.0", upd: newUpdater(t, seed, pub, nil)}
@@ -107,6 +108,7 @@ func TestCheckNowReportsTheStagedUpdate(t *testing.T) {
 }
 
 func TestCheckNowWaitsForBackgroundCheck(t *testing.T) {
+	fakeCodesign(t, 0, "")
 	seed, pubB64, _ := GenerateKey()
 	pub, _ := ParsePublicKey(pubB64)
 	open := make(chan struct{})
@@ -134,6 +136,32 @@ func TestCheckNowWaitsForBackgroundCheck(t *testing.T) {
 	}
 	if st := <-manual; st.ReadyVersion != "9.9.9" {
 		t.Fatalf("got %+v, want 9.9.9 ready", st)
+	}
+}
+
+func TestCheckNowRefusesAppNotSignedByMatrixDeveloper(t *testing.T) {
+	args := fakeCodesign(t, 3, "test-requirement: code failed to satisfy specified code requirement(s)")
+	seed, pubB64, _ := GenerateKey()
+	pub, _ := ParsePublicKey(pubB64)
+	u := newUpdater(t, seed, pub, nil)
+	s := &Service{version: "1.0.0", upd: u}
+	st, err := s.CheckNow()
+	if err == nil || !strings.Contains(err.Error(), "update 9.9.9 was refused: app signature check failed: test-requirement") || st.ReadyVersion != "" {
+		t.Fatalf("got %+v %v, want 9.9.9 refused", st, err)
+	}
+	if _, statErr := os.Stat(u.DownloadedPath()); !os.IsNotExist(statErr) {
+		t.Fatalf("refused download left on disk: %v", statErr)
+	}
+	if err := s.Restart(); err == nil {
+		t.Fatal("Restart installed a refused update")
+	}
+	// It isn't downloaded and checked again.
+	before, _ := os.ReadFile(args)
+	if _, err := s.CheckNow(); err == nil || !strings.Contains(err.Error(), "was refused") {
+		t.Fatalf("second check: %v", err)
+	}
+	if after, _ := os.ReadFile(args); len(after) != len(before) {
+		t.Fatal("checked the refused update again")
 	}
 }
 
