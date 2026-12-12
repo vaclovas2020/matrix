@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 
+	"github.com/vaclovas2020/matrix/internal/about"
 	"github.com/vaclovas2020/matrix/internal/git"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
@@ -144,7 +145,10 @@ func appMenu(app *application.App, openWindow func()) *application.Menu {
 	menu := application.NewMenu()
 
 	appSub := menu.AddSubmenu("Matrix")
-	appSub.AddRole(application.About)
+	appSub.Add("About Matrix").OnClick(func(*application.Context) {
+		appVersion, build := about.Versions(version)
+		showAboutPanel(appVersion, build, about.Current().Credits())
+	})
 	appSub.Add("Check for Updates…").OnClick(func(*application.Context) {
 		// Only the window in front reports the result; with none, every window does.
 		window.Emit(app.Window.Current(), EventCheckForUpdates, "")
