@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"regexp"
@@ -50,6 +51,10 @@ type Service struct {
 	ready    string
 	stop     context.CancelFunc
 	lock     *os.File // held while running, see cleanStaging
+
+	// refused is the version whose download failed the code signature check,
+	// and refusedWhy why; it isn't downloaded again until the app restarts.
+	refused, refusedWhy string
 }
 
 // NewService creates the update service for the running version ("dev" disables updates).
@@ -121,7 +126,9 @@ func (s *Service) updater() *updater.Updater {
 }
 
 // checkAndInstall checks for a newer release, then downloads, verifies and
-// stages it. The staged version is recorded before it returns: the updater
+// stages it. Besides the release signature the updater checks, the app inside
+// must be signed by Matrix's developer; one that isn't is deleted, not staged.
+// The staged version is recorded before it returns: the updater
 // also announces it with an event, but Wails delivers events to listeners
 // later, after Status may already have been asked.
 func (s *Service) checkAndInstall(ctx context.Context) error {
@@ -140,8 +147,20 @@ func (s *Service) checkAndInstall(ctx context.Context) error {
 	if err != nil || rel == nil {
 		return err
 	}
+	s.mu.Lock()
+	refused, why := s.refused, s.refusedWhy
+	s.mu.Unlock()
+	if rel.Version == refused {
+		return fmt.Errorf("update %s was refused: %s", refused, why)
+	}
 	if err := u.DownloadAndInstall(ctx); err != nil {
 		return err
+	}
+	if err := checkDownload(ctx, u.DownloadedPath()); err != nil {
+		s.mu.Lock()
+		s.refused, s.refusedWhy = rel.Version, err.Error()
+		s.mu.Unlock()
+		return fmt.Errorf("update %s was refused: %w", rel.Version, err)
 	}
 	s.mu.Lock()
 	s.ready = rel.Version
@@ -174,4 +193,19 @@ func (s *Service) Restart() error {
 		return errors.New("no update is ready to install")
 	}
 	return u.Restart(context.Background())
+}
+
+// checkDownload checks the code signature of the app the updater staged, and deletes
+// the app if it fails.
+func checkDownload(ctx context.Context, staged string) error {
+	if staged == "" {
+		return errNoDownload
+	}
+	err := checkCodeSignature(ctx, staged)
+	if err != nil {
+		if rmErr := removeDownload(staged); rmErr != nil {
+			log.Printf("update: remove refused download: %v", rmErr)
+		}
+	}
+	return err
 }
