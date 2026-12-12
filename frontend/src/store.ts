@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { FS, SSH, Term, basename, errMsg, isInside, uid, type ConnectionInfo } from "./api";
+import { FS, SSH, Term, basename, errMsg, isInside, uid, type ConnectionInfo, type FileContent } from "./api";
 
 /** What the user asked to connect to (host may be a ~/.ssh/config alias). */
 export interface Target {
@@ -188,11 +188,45 @@ export function setConnection(conn: ConnectionInfo, target: Target) {
   set({ conn, target });
 }
 
-/** Shows a folder of `conn`; ignored if the workspace was switched while it was being resolved. */
-export function openFolder(conn: ConnectionInfo, path: string) {
+/**
+ * Shows a folder of `conn`, with the tabs and sidebar it had when it was last open; ignored if
+ * the workspace was switched while it was being resolved. Resolves once the tabs are back.
+ */
+export async function openFolder(conn: ConnectionInfo, path: string) {
   if (get().conn?.id !== conn.id) return;
   set({ root: path });
   rememberRecent();
+  const session = loadSessions()[currentKey() ?? ""];
+  if (!session) return;
+  restoringTabs++;
+  try {
+    set({ sidebarView: session.sidebarView === "git" ? "git" : "files", sidebarOpen: session.sidebarOpen !== false });
+    await restoreTabs(conn, path, session);
+  } finally {
+    restoringTabs--;
+    saveSession();
+  }
+}
+
+/** Reopens the file tabs a workspace had, in their order, before any the user opened meanwhile. */
+async function restoreTabs(conn: ConnectionInfo, root: string, session: Session) {
+  const paths = Array.isArray(session.files) ? session.files.filter((p) => typeof p === "string") : [];
+  if (!paths.length) return;
+  const activeBefore = get().active;
+  const read = await Promise.all(paths.map((p) => FS.ReadFile(conn.id, p).catch(() => null)));
+  const s = get();
+  // The workspace may have been switched meanwhile; the same path there is another file.
+  if (s.conn?.id !== conn.id || s.root !== root) return;
+  const tabs: OpenFile[] = [];
+  paths.forEach((path, i) => {
+    const fc = read[i];
+    if (!fc || s.files.some((f) => f.path === path) || tabs.some((t) => t.path === path)) return;
+    tabs.push(tabFor(path, fc));
+  });
+  const files = [...tabs, ...s.files];
+  // A tab the user switched to meanwhile stays the current one.
+  const saved = files.some((f) => f.path === session.active) ? session.active : (tabs[0]?.path ?? null);
+  set({ files, active: s.active === activeBefore && saved ? saved : s.active });
 }
 
 let picking = false;
@@ -230,7 +264,7 @@ export async function openLocalFolder(root: string, file = "") {
     }
     if (!(await disconnect())) return;
     set({ conn: LOCAL });
-    openFolder(LOCAL, root);
+    await openFolder(LOCAL, root);
   }
   if (file) await openFile(file);
 }
@@ -292,16 +326,31 @@ export function loadRecent(): Recent[] {
   }
 }
 
+/** The recent entry of this window's workspace, or null when none is open. */
+function currentRecent(s: Pick<State, "conn" | "target" | "root"> = get()): Recent | null {
+  const { conn, target, root } = s;
+  if (!conn || !root) return null;
+  if (isLocal(conn)) return { host: "", user: "", port: 0, label: conn.label, root, local: true };
+  if (target) return { ...target, label: conn.label, root };
+  return null;
+}
+
+function currentKey(s?: Pick<State, "conn" | "target" | "root">) {
+  const entry = currentRecent(s);
+  return entry && recentKey(entry);
+}
+
 function rememberRecent() {
-  const { conn, target, root } = get();
-  if (!conn || !root) return;
-  let entry: Recent;
-  if (isLocal(conn)) entry = { host: "", user: "", port: 0, label: conn.label, root, local: true };
-  else if (target) entry = { ...target, label: conn.label, root };
-  else return;
-  const list = loadRecent().filter((r) => !(r.label === entry.label && r.root === entry.root));
-  localStorage.setItem(RECENT_KEY, JSON.stringify([entry, ...list].slice(0, 12)));
+  const entry = currentRecent();
+  if (!entry) return;
+  const list = [entry, ...loadRecent().filter((r) => !(r.label === entry.label && r.root === entry.root))].slice(0, 12);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   localStorage.setItem(LAST_KEY, JSON.stringify(entry));
+  // Only workspaces still in the list keep their tabs.
+  const keep = new Set(list.map(recentKey));
+  const sessions = loadSessions();
+  for (const key of Object.keys(sessions)) if (!keep.has(key)) delete sessions[key];
+  storeSessions(sessions);
 }
 
 function loadLast(): Recent | null {
@@ -338,7 +387,61 @@ export function forgetRecent(r: Recent) {
   localStorage.setItem(RECENT_KEY, JSON.stringify(list));
   const last = loadLast();
   if (last?.label === r.label && last.root === r.root) localStorage.removeItem(LAST_KEY);
+  const sessions = loadSessions();
+  delete sessions[recentKey(r)];
+  storeSessions(sessions);
 }
+
+// ---------- workspace sessions ----------
+
+/** What a workspace had open when it was last used, so opening it again brings it back. */
+interface Session {
+  files: string[];
+  /** The current file tab. */
+  active: string | null;
+  sidebarView: SidebarView;
+  sidebarOpen: boolean;
+}
+
+/** Sessions by recentKey() of their workspace. */
+const SESSIONS_KEY = "matrix.sessions";
+
+/** How many workspaces are having their tabs reopened; the half-restored state isn't saved. */
+let restoringTabs = 0;
+
+function loadSessions(): Record<string, Session> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Session>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function storeSessions(sessions: Record<string, Session>) {
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+}
+
+/** Saves the tabs and sidebar of this window's workspace. */
+function saveSession(s: State = get()) {
+  if (restoringTabs > 0) return;
+  const key = currentKey(s);
+  if (!key) return;
+  const active = s.files.some((f) => f.path === s.active) ? s.active : null;
+  const sessions = loadSessions();
+  sessions[key] = { files: s.files.map((f) => f.path), active, sidebarView: s.sidebarView, sidebarOpen: s.sidebarOpen };
+  storeSessions(sessions);
+}
+
+useApp.subscribe((s, prev) => {
+  const changed =
+    s.files !== prev.files ||
+    s.active !== prev.active ||
+    s.sidebarView !== prev.sidebarView ||
+    s.sidebarOpen !== prev.sidebarOpen;
+  // Closing the workspace clears root together with the tabs, so its session is kept.
+  if (changed && s.root === prev.root) saveSession(s);
+});
 
 // ---------- files ----------
 
@@ -353,19 +456,22 @@ export async function openFile(path: string) {
     const fc = await FS.ReadFile(conn.id, path);
     // The workspace may have been switched meanwhile; the same path there is another file.
     if (get().conn?.id !== conn.id) return;
-    let notice: string | undefined;
-    if (fc.tooLarge) notice = `This file is too large to edit (${(fc.size / 1048576).toFixed(1)} MB).`;
-    else if (fc.binary) notice = "This file is binary or uses an unsupported text encoding.";
-    else buffers.create(path, fc.content, (dirty) => markDirty(path, dirty));
     // Another click may have opened it meanwhile.
     if (get().files.some((f) => f.path === path)) return set({ active: path });
-    set((s) => ({
-      files: [...s.files, { path, name: basename(path), mtime: fc.mtime, dirty: false, notice }],
-      active: path,
-    }));
+    const tab = tabFor(path, fc);
+    set((s) => ({ files: [...s.files, tab], active: path }));
   } catch (e) {
     toast(`Cannot open ${basename(path)}: ${errMsg(e)}`, true);
   }
+}
+
+/** A tab for a file just read: an editor, or a notice when the file can't be edited. */
+function tabFor(path: string, fc: FileContent): OpenFile {
+  let notice: string | undefined;
+  if (fc.tooLarge) notice = `This file is too large to edit (${(fc.size / 1048576).toFixed(1)} MB).`;
+  else if (fc.binary) notice = "This file is binary or uses an unsupported text encoding.";
+  else buffers.create(path, fc.content, (dirty) => markDirty(path, dirty));
+  return { path, name: basename(path), mtime: fc.mtime, dirty: false, notice };
 }
 
 function markDirty(path: string, dirty: boolean) {

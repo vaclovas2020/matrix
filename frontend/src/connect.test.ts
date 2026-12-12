@@ -123,6 +123,20 @@ describe("reopening the last workspace at launch", () => {
     expect(useApp.getState()).toMatchObject({ conn: { id: "local" }, root: "/Users/me/notes", restoring: null });
   });
 
+  it("brings back the tabs and sidebar it had, before it stops showing that it is connecting", async () => {
+    remember({ ...target, label: "me@box", root: "/srv/app" });
+    localStorage.setItem(
+      "matrix.sessions",
+      JSON.stringify({ "recent:me@box:/srv/app": { files: ["/srv/app/a.go"], active: "/srv/app/a.go", sidebarView: "git", sidebarOpen: false } }),
+    );
+    replies(connected);
+    vi.mocked(FS.ReadFile).mockResolvedValue({ path: "", content: "package a", mtime: 1, size: 9, binary: false, tooLarge: false });
+    await restoreWorkspace();
+    expect(FS.ReadFile).toHaveBeenCalledWith("c1", "/srv/app/a.go");
+    expect(useApp.getState()).toMatchObject({ active: "/srv/app/a.go", sidebarView: "git", sidebarOpen: false, restoring: null });
+    expect(useApp.getState().files.map((f) => f.path)).toEqual(["/srv/app/a.go"]);
+  });
+
   it("reports a folder that is gone and stays on the start screen", async () => {
     remember({ host: "", user: "", port: 0, label: "This Mac", root: "/gone", local: true });
     vi.mocked(FS.ResolveDir).mockRejectedValue(new Error("no such file or directory"));
