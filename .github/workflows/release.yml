@@ -139,7 +139,10 @@ jobs:
           rm -rf dist && mkdir dist
           wails3 task darwin:sign:app SIGN_KEYCHAIN="$SIGN_KEYCHAIN"
           wails3 task darwin:notarize:app
-          ditto -c -k --keepParent bin/matrix.app "dist/$ZIP"
+          # No resource forks or extended attributes: ditto would store them as
+          # "._*" files, which the updater unpacks as ordinary files into the
+          # bundle, breaking its code signature, so every update rolled back.
+          ditto -c -k --norsrc --noextattr --keepParent bin/matrix.app "dist/$ZIP"
           wails3 task darwin:create:pkg VERSION="$VERSION" SIGN_KEYCHAIN="$SIGN_KEYCHAIN"
           wails3 task darwin:notarize:pkg VERSION="$VERSION"
           mv "bin/Matrix-$VERSION.pkg" dist/
@@ -148,6 +151,20 @@ jobs:
         run: |
           spctl --assess --verbose=2 --type execute bin/matrix.app
           spctl --assess --verbose=2 --type install "dist/Matrix-$VERSION.pkg"
+
+      # Unpack the update zip the way the updater does (a plain unzip, which
+      # turns any "._*" entry into a file) and check the bundle is still intact.
+      - name: Check the update zip installs a valid app
+        run: |
+          if unzip -Z1 "dist/$ZIP" | grep -E '(^|/)(\._|__MACOSX/)'; then
+            echo "::error::$ZIP contains macOS metadata entries"; exit 1
+          fi
+          CHECK_DIR="$RUNNER_TEMP/update-check"
+          rm -rf "$CHECK_DIR" && mkdir "$CHECK_DIR"
+          unzip -q "dist/$ZIP" -d "$CHECK_DIR"
+          codesign --verify --deep --strict --verbose=2 "$CHECK_DIR/matrix.app"
+          spctl --assess --verbose=2 --type execute "$CHECK_DIR/matrix.app"
+          rm -rf "$CHECK_DIR"
 
       - name: Remove signing certificates
         if: always()
