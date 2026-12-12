@@ -68,6 +68,16 @@ describe("TitleBar", () => {
 });
 
 describe("StatusBar", () => {
+  it("turns auto-save on and off", async () => {
+    render(<StatusBar />);
+    await userEvent.click(screen.getByRole("button", { name: "Auto Save: Off" }));
+    expect(useApp.getState().autoSave).toBe(true);
+    expect(localStorage.getItem("matrix.autoSave")).toBe("1");
+    await userEvent.click(screen.getByRole("button", { name: "Auto Save: On" }));
+    expect(useApp.getState().autoSave).toBe(false);
+    expect(localStorage.getItem("matrix.autoSave")).toBe("0");
+  });
+
   it("shows the state of the connection", () => {
     render(<StatusBar />);
     expect(screen.getByText("Not connected")).toBeInTheDocument();

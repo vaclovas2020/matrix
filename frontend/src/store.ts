@@ -100,7 +100,12 @@ interface State {
   restoring: string | null;
   /** Running version and any update downloaded in the background, waiting for a restart. */
   update: { version: string; enabled: boolean; ready: string; busy: boolean };
+  /** Whether edited files are saved by themselves; the same in every window and workspace. */
+  autoSave: boolean;
 }
+
+/** Where the auto-save setting is kept: "1" when it is on. */
+export const AUTO_SAVE_KEY = "matrix.autoSave";
 
 export const useApp = create<State>(() => ({
   conn: null,
@@ -122,6 +127,7 @@ export const useApp = create<State>(() => ({
   toast: null,
   restoring: null,
   update: { version: "", enabled: false, ready: "", busy: false },
+  autoSave: localStorage.getItem(AUTO_SAVE_KEY) === "1",
 }));
 
 const set = useApp.setState;
@@ -482,7 +488,71 @@ function tabFor(path: string, fc: FileContent): OpenFile {
 
 function markDirty(path: string, dirty: boolean) {
   set((s) => ({ files: s.files.map((f) => (f.path === path && f.dirty !== dirty ? { ...f, dirty } : f)) }));
+  if (dirty) scheduleAutoSave(path);
+  else cancelAutoSave(path);
 }
+
+// ---------- auto-save ----------
+
+/** How long after the last edit an edited file is saved, when auto-save is on. */
+export const AUTO_SAVE_DELAY = 1000;
+
+const autoSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Files being saved by auto-save. */
+const autoSaving = new Set<string>();
+
+/** Saves the file once no edit has come for AUTO_SAVE_DELAY, if auto-save is on. */
+function scheduleAutoSave(path: string) {
+  if (!get().autoSave) return;
+  cancelAutoSave(path);
+  autoSaveTimers.set(
+    path,
+    setTimeout(() => {
+      autoSaveTimers.delete(path);
+      void autoSaveFile(path);
+    }, AUTO_SAVE_DELAY),
+  );
+}
+
+function cancelAutoSave(path: string) {
+  clearTimeout(autoSaveTimers.get(path));
+  autoSaveTimers.delete(path);
+}
+
+async function autoSaveFile(path: string) {
+  const s = get();
+  // Without a connection the edits wait for a reconnect, as they do without auto-save.
+  if (!s.autoSave || !s.conn || !s.files.some((f) => f.path === path && f.dirty)) return;
+  // Edits made while the file is being saved are saved after it, so two writes never race.
+  if (autoSaving.has(path)) return scheduleAutoSave(path);
+  autoSaving.add(path);
+  try {
+    // A failed save isn't tried again until the next edit, so a conflict asks only once.
+    if ((await saveFile(path)) && get().files.some((f) => f.path === path && f.dirty)) scheduleAutoSave(path);
+  } finally {
+    autoSaving.delete(path);
+  }
+}
+
+/** Turns auto-save on or off in every window. Turning it on saves the files already edited. */
+export function setAutoSave(on: boolean) {
+  localStorage.setItem(AUTO_SAVE_KEY, on ? "1" : "0");
+  applyAutoSave(on);
+}
+
+function applyAutoSave(on: boolean) {
+  set({ autoSave: on });
+  if (on) {
+    for (const f of get().files) if (f.dirty) scheduleAutoSave(f.path);
+  } else {
+    for (const path of autoSaveTimers.keys()) cancelAutoSave(path);
+  }
+}
+
+// Other windows share the setting: follow it when one of them changes it.
+window.addEventListener("storage", (e) => {
+  if (e.key === AUTO_SAVE_KEY) applyAutoSave(e.newValue === "1");
+});
 
 export async function saveFile(path = get().active ?? "", force = false): Promise<boolean> {
   const { conn, files } = get();

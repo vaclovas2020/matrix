@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, Term } from "./api";
 import * as buffers from "./buffers";
 import * as diffs from "./diffs";
@@ -107,6 +107,134 @@ describe("saving", () => {
     expect(await store.saveFile()).toBe(false);
     expect(FS.WriteFile).not.toHaveBeenCalled();
     expect(state().files[0].dirty).toBe(true);
+  });
+});
+
+describe("auto-save", () => {
+  const path = "/repo/a.txt";
+  /** Edits the open file: reports it dirty (or clean again) as its buffer does. */
+  let edit: (dirty?: boolean) => void;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("hi", { mtime: 5 }));
+    vi.mocked(FS.WriteFile).mockResolvedValue({ mtime: 9, conflict: false });
+    vi.mocked(buffers.isDirty).mockReturnValue(false);
+    await store.openFile(path);
+    const onDirty = vi.mocked(buffers.create).mock.calls[0][2];
+    edit = (dirty = true) => onDirty(dirty);
+  });
+
+  afterEach(() => {
+    store.setAutoSave(false);
+    vi.useRealTimers();
+  });
+
+  it("is off by default", async () => {
+    expect(state().autoSave).toBe(false);
+    edit();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+    expect(state().files[0].dirty).toBe(true);
+  });
+
+  it("saves an edited file once the edits pause, and remembers that it is on", async () => {
+    store.setAutoSave(true);
+    expect(localStorage.getItem(store.AUTO_SAVE_KEY)).toBe("1");
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY - 100);
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY - 100);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+    expect(FS.WriteFile).toHaveBeenCalledWith("c1", path, "text", 5);
+    expect(state().files[0]).toMatchObject({ mtime: 9, dirty: false });
+  });
+
+  it("doesn't save a file whose edits were undone", async () => {
+    store.setAutoSave(true);
+    edit();
+    edit(false);
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+  });
+
+  it("saves the files already edited when it is turned on, and stops when turned off", async () => {
+    edit();
+    store.setAutoSave(true);
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+
+    edit();
+    store.setAutoSave(false);
+    expect(localStorage.getItem(store.AUTO_SAVE_KEY)).toBe("0");
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a reconnect without complaining", async () => {
+    store.setAutoSave(true);
+    useApp.setState({ conn: null });
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+    expect(state().toast).toBeNull();
+  });
+
+  it("saves edits made during a save after it", async () => {
+    store.setAutoSave(true);
+    let finish!: (r: { mtime: number; conflict: boolean }) => void;
+    vi.mocked(FS.WriteFile).mockReturnValueOnce(new Promise((r) => (finish = r)) as ReturnType<typeof FS.WriteFile>);
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+
+    vi.mocked(buffers.isDirty).mockReturnValueOnce(true);
+    finish({ mtime: 9, conflict: false });
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(2);
+    expect(state().files[0].dirty).toBe(false);
+  });
+
+  it("asks about a conflict once, and tries again only after the next edit", async () => {
+    store.setAutoSave(true);
+    vi.mocked(FS.WriteFile).mockResolvedValue({ mtime: 0, conflict: true });
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    const dialog = state().dialog;
+    expect(dialog).toMatchObject({ kind: "confirm", title: "File changed on the server" });
+    dialog!.resolve("cancel");
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY * 5);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+
+    edit();
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(2);
+    state().dialog!.resolve("cancel");
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("follows another window that turns it on or off", async () => {
+    edit();
+    window.dispatchEvent(new StorageEvent("storage", { key: store.AUTO_SAVE_KEY, newValue: "1" }));
+    expect(state().autoSave).toBe(true);
+    await vi.advanceTimersByTimeAsync(store.AUTO_SAVE_DELAY);
+    expect(FS.WriteFile).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "matrix.other", newValue: "0" }));
+    expect(state().autoSave).toBe(true);
+    window.dispatchEvent(new StorageEvent("storage", { key: store.AUTO_SAVE_KEY, newValue: "0" }));
+    expect(state().autoSave).toBe(false);
+  });
+
+  it("starts with the setting remembered from before", async () => {
+    localStorage.setItem(store.AUTO_SAVE_KEY, "1");
+    vi.resetModules();
+    const fresh = await import("./store");
+    expect(fresh.useApp.getState().autoSave).toBe(true);
   });
 });
 
