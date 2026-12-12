@@ -1,0 +1,174 @@
+package menu
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/vaclovas2020/matrix/internal/window"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+type fakeWindow struct{ id uint }
+
+func (w *fakeWindow) ID() uint                                    { return w.id }
+func (w *fakeWindow) DispatchWailsEvent(*application.CustomEvent) {}
+
+type sent struct {
+	to         uint
+	name, data string
+}
+
+// newMenu returns a service attached to a File menu, and the events it sends.
+func newMenu(t *testing.T, front window.Target) (*Service, *application.Menu, *[]sent) {
+	t.Helper()
+	root := application.NewMenu()
+	file := root.AddSubmenu("File")
+	file.Add("New Window")
+	s := NewService()
+	var got []sent
+	s.emit = func(to window.Target, name string, data any) {
+		got = append(got, sent{to.ID(), name, data.(string)})
+	}
+	s.Attach(root, file, func() window.Target { return front })
+	return s, file, &got
+}
+
+// labels lists the labels of m's items; separators are "-", disabled items end with "!".
+func labels(m *application.Menu) []string {
+	var out []string
+	for i := 0; ; i++ {
+		item := m.ItemAt(i)
+		if item == nil {
+			return out
+		}
+		switch {
+		case item.IsSeparator():
+			out = append(out, "-")
+		case !item.Enabled():
+			out = append(out, item.Label()+"!")
+		default:
+			out = append(out, item.Label())
+		}
+	}
+}
+
+func recentMenu(t *testing.T, file *application.Menu) *application.Menu {
+	t.Helper()
+	item := file.FindByLabel(RecentLabel)
+	if item == nil || !item.IsSubmenu() {
+		t.Fatalf("no %s submenu in %v", RecentLabel, labels(file))
+	}
+	return item.GetSubmenu()
+}
+
+func TestAttachAddsItemsToFile(t *testing.T) {
+	_, file, _ := newMenu(t, nil)
+	want := []string{"New Window", "-", RecentLabel, "-", CloseWorkspaceLabel}
+	if got := labels(file); !slices.Equal(got, want) {
+		t.Errorf("File menu = %v, want %v", got, want)
+	}
+	if got, want := labels(recentMenu(t, file)), []string{NoRecentLabel + "!"}; !slices.Equal(got, want) {
+		t.Errorf("empty Recent Workspaces = %v, want %v", got, want)
+	}
+}
+
+func TestSetRecentRebuildsTheSubmenu(t *testing.T) {
+	s, file, _ := newMenu(t, nil)
+	s.SetRecent([]Workspace{{"a", "~/a — This Mac"}, {"b", "/srv/b — prod"}})
+	want := []string{"~/a — This Mac", "/srv/b — prod", "-", ClearRecentLabel}
+	if got := labels(recentMenu(t, file)); !slices.Equal(got, want) {
+		t.Errorf("Recent Workspaces = %v, want %v", got, want)
+	}
+
+	s.SetRecent([]Workspace{{"b", "/srv/b — prod"}})
+	want = []string{"/srv/b — prod", "-", ClearRecentLabel}
+	if got := labels(recentMenu(t, file)); !slices.Equal(got, want) {
+		t.Errorf("after a change = %v, want %v", got, want)
+	}
+
+	s.SetRecent(nil)
+	want = []string{NoRecentLabel + "!"}
+	if got := labels(recentMenu(t, file)); !slices.Equal(got, want) {
+		t.Errorf("after clearing = %v, want %v", got, want)
+	}
+}
+
+func TestSetRecentBeforeAttachIsKept(t *testing.T) {
+	s := NewService()
+	s.SetRecent([]Workspace{{"a", "a"}})
+	root := application.NewMenu()
+	file := root.AddSubmenu("File")
+	s.Attach(root, file, func() window.Target { return nil })
+	if got, want := labels(recentMenu(t, file)), []string{"a", "-", ClearRecentLabel}; !slices.Equal(got, want) {
+		t.Errorf("Recent Workspaces = %v, want %v", got, want)
+	}
+}
+
+func TestSetRecentCopiesTheList(t *testing.T) {
+	s, file, _ := newMenu(t, nil)
+	items := []Workspace{{"a", "a"}}
+	s.SetRecent(items)
+	items[0].Label = "changed"
+	s.SetRecent(s.items)
+	if got := recentMenu(t, file).ItemAt(0).Label(); got != "a" {
+		t.Errorf("label = %q, want %q", got, "a")
+	}
+}
+
+func TestPickingTellsTheWindowInFront(t *testing.T) {
+	s, _, got := newMenu(t, &fakeWindow{id: 7})
+	s.openRecent("recent:prod:/srv")
+	s.clearRecent()
+	s.closeWorkspace()
+	want := []sent{
+		{7, EventOpenRecent, "recent:prod:/srv"},
+		{7, EventClearRecent, ""},
+		{7, EventCloseWorkspace, ""},
+	}
+	if !slices.Equal(*got, want) {
+		t.Errorf("sent %v, want %v", *got, want)
+	}
+}
+
+func TestPickingWithNoWindowInFrontTellsNobody(t *testing.T) {
+	s, _, got := newMenu(t, nil)
+	s.openRecent("a")
+	s.closeWorkspace()
+	if len(*got) != 0 {
+		t.Errorf("sent %v, want nothing", *got)
+	}
+}
+
+func TestNewServiceSendsNothingBeforeAttach(t *testing.T) {
+	s := NewService()
+	called := false
+	s.emit = func(window.Target, string, any) { called = true }
+	s.closeWorkspace()
+	if called {
+		t.Error("sent an event with no window in front")
+	}
+}
+
+func TestRecentReturnsACopy(t *testing.T) {
+	s := NewService()
+	if got := s.Recent(); len(got) != 0 {
+		t.Errorf("Recent() = %v, want none", got)
+	}
+	s.SetRecent([]Workspace{{"a", "A"}, {"b", "B"}})
+	got := s.Recent()
+	if want := []Workspace{{"a", "A"}, {"b", "B"}}; !slices.Equal(got, want) {
+		t.Errorf("Recent() = %v, want %v", got, want)
+	}
+	got[0].Label = "changed"
+	if s.Recent()[0].Label != "A" {
+		t.Error("changing the result changed the service's list")
+	}
+}
+
+func TestWindowURL(t *testing.T) {
+	got := WindowURL("recent:me@box:/srv/my app&more")
+	want := "/?new&open=recent%3Ame%40box%3A%2Fsrv%2Fmy+app%26more"
+	if got != want {
+		t.Errorf("WindowURL = %q, want %q", got, want)
+	}
+}

@@ -14,6 +14,21 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const MenuCheckUpdates = "menu:check-updates";
 
 /**
+ * Name of the custom event "menu:clear-recent".
+ */
+export const MenuClearRecent = "menu:clear-recent";
+
+/**
+ * Name of the custom event "menu:close-workspace".
+ */
+export const MenuCloseWorkspace = "menu:close-workspace";
+
+/**
+ * Name of the custom event "menu:open-recent".
+ */
+export const MenuOpenRecent = "menu:open-recent";
+
+/**
  * Name of the custom event "ssh:disconnected".
  */
 export const SshDisconnected = "ssh:disconnected";

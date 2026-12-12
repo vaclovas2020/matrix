@@ -16,6 +16,9 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "menu:check-updates": string;
+            "menu:clear-recent": string;
+            "menu:close-workspace": string;
+            "menu:open-recent": string;
             "ssh:disconnected": string;
             "ssh:hostkey": sshconn$0.HostKeyPrompt;
             "term:data": terminal$0.DataEvent;

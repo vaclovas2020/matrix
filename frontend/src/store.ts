@@ -100,8 +100,10 @@ interface State {
   language: string;
   dialog: Dialog | null;
   toast: { id: string; text: string; error: boolean } | null;
-  /** recentKey() of the workspace being reopened at launch. */
+  /** recentKey() of the workspace being reopened at launch, or opened from File › Recent Workspaces. */
   restoring: string | null;
+  /** Changes when the list of recent workspaces changes, in this window or another. */
+  recentVersion: number;
   /** Running version and any update downloaded in the background, waiting for a restart. */
   update: { version: string; enabled: boolean; ready: string; busy: boolean };
   /** Whether edited files are saved by themselves; the same in every window and workspace. */
@@ -130,6 +132,7 @@ export const useApp = create<State>(() => ({
   dialog: null,
   toast: null,
   restoring: null,
+  recentVersion: 0,
   update: { version: "", enabled: false, ready: "", busy: false },
   autoSave: localStorage.getItem(AUTO_SAVE_KEY) === "1",
 }));
@@ -263,22 +266,31 @@ export async function openLocalFolder(root: string, file = "") {
   const inWorkspace =
     isLocal(s.conn) && !!s.root && (root === s.root || (!!file && isInside(file, s.root)));
   if (!inWorkspace) {
-    if (s.target) {
-      const choice = await confirmDialog(
-        "Close remote workspace?",
-        `Opening local files disconnects from ${s.conn?.label ?? s.target.host} and closes its terminals.`,
-        [
-          { id: "close", label: "Disconnect & Open", primary: true },
-          { id: "cancel", label: "Cancel" },
-        ],
-      );
-      if (choice !== "close") return;
-    }
-    if (!(await disconnect())) return;
+    if (!(await closeWorkspaceToOpen("local files"))) return;
     set({ conn: LOCAL });
     await openFolder(LOCAL, root);
   }
   if (file) await openFile(file);
+}
+
+/**
+ * Closes the workspace so that `what` can open in its place. A remote one asks first, as its
+ * terminals close too. Returns false if the user cancelled.
+ */
+export async function closeWorkspaceToOpen(what: string): Promise<boolean> {
+  const s = get();
+  if (s.target) {
+    const choice = await confirmDialog(
+      "Close remote workspace?",
+      `Opening ${what} disconnects from ${s.conn?.label ?? s.target.host} and closes its terminals.`,
+      [
+        { id: "close", label: "Disconnect & Open", primary: true },
+        { id: "cancel", label: "Cancel" },
+      ],
+    );
+    if (choice !== "close") return false;
+  }
+  return disconnect();
 }
 
 /** Closes the workspace: editors and remote terminals. Returns false if the user cancelled. */
@@ -353,6 +365,14 @@ function currentKey(s?: Pick<State, "conn" | "target" | "root">) {
   return entry && recentKey(entry);
 }
 
+/** Whether `r` is the workspace open in this window. */
+export const isOpenHere = (r: Recent) => currentKey() === recentKey(r);
+
+/** Tells this window's views and menu that the list of recent workspaces changed. */
+export function recentChanged() {
+  set((s) => ({ recentVersion: s.recentVersion + 1 }));
+}
+
 function rememberRecent() {
   const entry = currentRecent();
   if (!entry) return;
@@ -364,6 +384,7 @@ function rememberRecent() {
   const sessions = loadSessions();
   for (const key of Object.keys(sessions)) if (!keep.has(key)) delete sessions[key];
   storeSessions(sessions);
+  recentChanged();
 }
 
 function loadLast(): Recent | null {
@@ -384,14 +405,19 @@ function forgetLast() {
 }
 
 /**
- * The workspace to reopen when this window loads: the one open last, local or on an SSH
- * host. Only the window the app opens at launch reopens it, and only once: windows opened
- * from File › New Window load with "?new" and start empty, like a reloaded window.
+ * The workspace to open when this window loads, once: a reloaded window starts empty. A
+ * window opened from Recent Workspaces in the Dock menu loads with "?new&open=<recentKey>"
+ * and opens that one, if it is still in the list. Other windows opened from New Window load
+ * with "?new" and start empty. The window the app opens at launch reopens the workspace
+ * open last, local or on an SSH host.
  */
 export function workspaceToRestore(): Recent | null {
   if (sessionStorage.getItem(RESTORED_KEY)) return null;
   sessionStorage.setItem(RESTORED_KEY, "1");
-  if (new URLSearchParams(window.location.search).has("new")) return null;
+  const params = new URLSearchParams(window.location.search);
+  const open = params.get("open");
+  if (open !== null) return loadRecent().find((r) => recentKey(r) === open) ?? null;
+  if (params.has("new")) return null;
   return loadLast();
 }
 
@@ -403,6 +429,19 @@ export function forgetRecent(r: Recent) {
   const sessions = loadSessions();
   delete sessions[recentKey(r)];
   storeSessions(sessions);
+  recentChanged();
+}
+
+/**
+ * Empties the list of recent workspaces, with the tabs they had. The workspace open in this
+ * window keeps its tabs, and the one open last is still reopened at launch.
+ */
+export function clearRecent() {
+  localStorage.setItem(RECENT_KEY, "[]");
+  const key = currentKey();
+  const sessions = loadSessions();
+  storeSessions(key && sessions[key] ? { [key]: sessions[key] } : {});
+  recentChanged();
 }
 
 // ---------- workspace sessions ----------

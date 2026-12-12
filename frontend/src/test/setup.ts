@@ -9,6 +9,7 @@ vi.mock("@wailsio/runtime", async () => (await import("./wails-runtime")).runtim
 // Without a factory every bound Go method becomes a vi.fn(). Tests set the answers with
 // vi.mocked(FS.ReadFile).mockResolvedValue(…).
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/git");
+vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/menu");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/remotefs");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/sshconn");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/terminal");
@@ -39,12 +40,12 @@ HTMLCanvasElement.prototype.getContext = () => null;
 
 // Don't import the app's own modules above or in here (other than api.ts): they would be
 // loaded before a test file can mock them.
-const { FS, Git, SSH, Term, Updates, Windows } = await import("../api");
+const { FS, Git, Menu, SSH, Term, Updates, Windows } = await import("../api");
 
 beforeEach(() => {
   localStorage.clear();
   // Go methods always return a promise, also when a test doesn't care about the answer.
-  for (const service of [FS, Git, SSH, Term, Updates, Windows])
+  for (const service of [FS, Git, Menu, SSH, Term, Updates, Windows])
     for (const method of Object.values(service)) if (vi.isMockFunction(method)) method.mockReset().mockResolvedValue(undefined);
 });
 

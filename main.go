@@ -6,6 +6,7 @@ import (
 
 	"github.com/vaclovas2020/matrix/internal/about"
 	"github.com/vaclovas2020/matrix/internal/git"
+	"github.com/vaclovas2020/matrix/internal/menu"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/terminal"
@@ -49,6 +50,7 @@ func main() {
 	terms := terminal.NewService(reg)
 	windows := window.NewService()
 	updates := update.NewService(version)
+	menus := menu.NewService()
 
 	app := application.New(application.Options{
 		Name:        "Matrix",
@@ -60,6 +62,7 @@ func main() {
 			application.NewService(terms),
 			application.NewService(updates),
 			application.NewService(windows),
+			application.NewService(menus),
 		},
 		// Windows with unsaved files are asked first, one by one.
 		ShouldQuit: windows.ShouldQuit,
@@ -77,8 +80,10 @@ func main() {
 	windows.SetQuit(app.Quit)
 	owners := []windowOwner{ssh, terms}
 	openWindow := func() { newWindow(app, newWindowURL, windows, owners) }
-	app.Menu.Set(appMenu(app, openWindow))
-	installDockMenu(openWindow)
+	app.Menu.Set(appMenu(app, menus, openWindow))
+	installDockMenu(openWindow, menus.Recent, func(key string) {
+		newWindow(app, menu.WindowURL(key), windows, owners)
+	})
 	newWindow(app, "/", windows, owners)
 
 	if err := app.Run(); err != nil {
@@ -141,10 +146,10 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 
 // appMenu builds a minimal macOS menu. Undo/Redo/Select All are intentionally left out of
 // the Edit menu so those shortcuts reach Monaco and xterm.js instead of the webview.
-func appMenu(app *application.App, openWindow func()) *application.Menu {
-	menu := application.NewMenu()
+func appMenu(app *application.App, menus *menu.Service, openWindow func()) *application.Menu {
+	root := application.NewMenu()
 
-	appSub := menu.AddSubmenu("Matrix")
+	appSub := root.AddSubmenu("Matrix")
 	appSub.Add("About Matrix").OnClick(func(*application.Context) {
 		appVersion, build := about.Versions(version)
 		showAboutPanel(appVersion, build, about.Current().Credits())
@@ -162,16 +167,23 @@ func appMenu(app *application.App, openWindow func()) *application.Menu {
 	appSub.AddSeparator()
 	appSub.AddRole(application.Quit)
 
-	file := menu.AddSubmenu("File")
+	file := root.AddSubmenu("File")
 	file.Add("New Window").SetAccelerator("CmdOrCtrl+Shift+N").OnClick(func(*application.Context) {
 		openWindow()
 	})
+	menus.Attach(root, file, func() window.Target {
+		// A nil Window must not become a non-nil Target.
+		if w := app.Window.Current(); w != nil {
+			return w
+		}
+		return nil
+	})
 
-	edit := menu.AddSubmenu("Edit")
+	edit := root.AddSubmenu("Edit")
 	edit.AddRole(application.Cut)
 	edit.AddRole(application.Copy)
 	edit.AddRole(application.Paste)
 
-	menu.AddRole(application.WindowMenu)
-	return menu
+	root.AddRole(application.WindowMenu)
+	return root
 }

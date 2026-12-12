@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, type ConnectResult } from "../api";
-import { loadRecent, useApp, type Recent } from "../store";
+import { clearRecent, loadRecent, useApp, type Recent } from "../store";
 import { remote, target } from "../test/fixtures";
 import { ConnectionPanel, FolderPicker } from "./ConnectionPanel";
 
@@ -105,6 +105,14 @@ describe("ConnectionPanel", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Remove from recent" }));
     expect(screen.queryByRole("button", { name: /^app/ })).not.toBeInTheDocument();
     expect(loadRecent()).toEqual([recentLocal]);
+  });
+
+  it("follows the list when it changes elsewhere, e.g. from the menu", () => {
+    remember(recentRemote);
+    render(<ConnectionPanel />);
+    expect(screen.getByRole("button", { name: /^app/ })).toBeInTheDocument();
+    act(() => clearRecent());
+    expect(screen.queryByText("Recent")).not.toBeInTheDocument();
   });
 });
 

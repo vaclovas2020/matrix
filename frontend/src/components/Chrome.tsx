@@ -1,23 +1,18 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
 import { useGitRefresh } from "../git";
-import { isLocal, openClaude, remoteConn, setAutoSave, termKey, toggleTerminal, useApp } from "../store";
+import { isLocal, openClaude, remoteConn, setAutoSave, toggleTerminal, useApp } from "../store";
+import { windowTitle } from "../title";
 import { restartToUpdate } from "../updates";
 import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
 import { Button, Icon, inputClass } from "./ui";
 
 export function TitleBar() {
-  const conn = useApp((s) => s.conn);
-  const root = useApp((s) => s.root);
-  const target = useApp((s) => s.target);
-  const active = useApp((s) => s.active);
-  const term = useApp((s) => s.terms.find((t) => termKey(t.id) === s.active));
-  const name = term?.title ?? active?.split("/").pop();
-  const where = isLocal(conn) ? root : root ? `${conn?.label ?? target?.host ?? ""}:${root}` : conn?.label;
+  const title = useApp(windowTitle);
   return (
     // As tall as the window's compact toolbar (titleBarHeight in main.go), so the window buttons are centred in it.
     <div className="drag-region flex h-[40px] shrink-0 items-center justify-center border-b border-line bg-titlebar pl-20 text-[12px] text-fg-muted">
-      <span className="truncate">{[name, where, "Matrix"].filter(Boolean).join(" — ")}</span>
+      <span className="truncate">{title}</span>
     </div>
   );
 }
