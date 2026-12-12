@@ -105,6 +105,23 @@ export async function openRecentFromMenu(key: string) {
   }
 }
 
+/**
+ * Connects to a host picked in File › SSH Hosts in place of this window's workspace. Does
+ * nothing if this window is already connected to it, or a dialog or another workspace is
+ * still open.
+ */
+export async function connectHostFromMenu(alias: string) {
+  const s = useApp.getState();
+  if (s.restoring || s.dialog || (s.conn && s.target?.host === alias)) return;
+  useApp.setState({ restoring: `host:${alias}` });
+  try {
+    if (!(await closeWorkspaceToOpen(alias))) return;
+    await connect({ host: alias, user: "", port: 0 });
+  } finally {
+    useApp.setState({ restoring: null });
+  }
+}
+
 /** Reopens the workspace that was open last, if this window should (see workspaceToRestore). */
 export async function restoreWorkspace() {
   const last = workspaceToRestore();

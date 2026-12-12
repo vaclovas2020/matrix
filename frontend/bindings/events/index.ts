@@ -24,6 +24,16 @@ export const MenuClearRecent = "menu:clear-recent";
 export const MenuCloseWorkspace = "menu:close-workspace";
 
 /**
+ * Name of the custom event "menu:connect-host".
+ */
+export const MenuConnectHost = "menu:connect-host";
+
+/**
+ * Name of the custom event "menu:open-local".
+ */
+export const MenuOpenLocal = "menu:open-local";
+
+/**
  * Name of the custom event "menu:open-recent".
  */
 export const MenuOpenRecent = "menu:open-recent";

@@ -50,7 +50,13 @@ func main() {
 	terms := terminal.NewService(reg)
 	windows := window.NewService()
 	updates := update.NewService(version)
-	menus := menu.NewService()
+	menus := menu.NewService(func() []string {
+		var aliases []string
+		for _, h := range ssh.ListHosts() {
+			aliases = append(aliases, h.Alias)
+		}
+		return aliases
+	})
 
 	app := application.New(application.Options{
 		Name:        "Matrix",
@@ -81,6 +87,10 @@ func main() {
 	owners := []windowOwner{ssh, terms}
 	openWindow := func() { newWindow(app, newWindowURL, windows, owners) }
 	app.Menu.Set(appMenu(app, menus, openWindow))
+	// Picks up edits to ~/.ssh/config made while Matrix was in the background.
+	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
+		menus.RefreshHosts()
+	})
 	installDockMenu(openWindow, menus.Recent, func(key string) {
 		newWindow(app, menu.WindowURL(key), windows, owners)
 	})
@@ -159,12 +169,6 @@ func appMenu(app *application.App, menus *menu.Service, openWindow func()) *appl
 		window.Emit(app.Window.Current(), EventCheckForUpdates, "")
 	})
 	appSub.AddSeparator()
-	appSub.AddRole(application.ServicesMenu)
-	appSub.AddSeparator()
-	appSub.AddRole(application.Hide)
-	appSub.AddRole(application.HideOthers)
-	appSub.AddRole(application.UnHide)
-	appSub.AddSeparator()
 	appSub.AddRole(application.Quit)
 
 	file := root.AddSubmenu("File")
@@ -177,6 +181,13 @@ func appMenu(app *application.App, menus *menu.Service, openWindow func()) *appl
 			return w
 		}
 		return nil
+	})
+	// ⌘W closes the tab in front, so closing the window takes Shift too. Closing this way
+	// asks about unsaved files, as the window's close button does.
+	file.Add("Close Window").SetAccelerator("CmdOrCtrl+Shift+W").OnClick(func(*application.Context) {
+		if w := app.Window.Current(); w != nil {
+			w.Close()
+		}
 	})
 
 	edit := root.AddSubmenu("Edit")

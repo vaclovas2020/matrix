@@ -24,7 +24,7 @@ func newMenu(t *testing.T, front window.Target) (*Service, *application.Menu, *[
 	root := application.NewMenu()
 	file := root.AddSubmenu("File")
 	file.Add("New Window")
-	s := NewService()
+	s := NewService(func() []string { return nil })
 	var got []sent
 	s.emit = func(to window.Target, name string, data any) {
 		got = append(got, sent{to.ID(), name, data.(string)})
@@ -61,14 +61,71 @@ func recentMenu(t *testing.T, file *application.Menu) *application.Menu {
 	return item.GetSubmenu()
 }
 
+func hostsMenu(t *testing.T, file *application.Menu) *application.Menu {
+	t.Helper()
+	item := file.FindByLabel(HostsLabel)
+	if item == nil || !item.IsSubmenu() {
+		t.Fatalf("no %s submenu in %v", HostsLabel, labels(file))
+	}
+	return item.GetSubmenu()
+}
+
 func TestAttachAddsItemsToFile(t *testing.T) {
 	_, file, _ := newMenu(t, nil)
-	want := []string{"New Window", "-", RecentLabel, "-", CloseWorkspaceLabel}
+	want := []string{"New Window", "-", OpenLocalLabel, HostsLabel, "-", RecentLabel, "-", CloseWorkspaceLabel}
 	if got := labels(file); !slices.Equal(got, want) {
 		t.Errorf("File menu = %v, want %v", got, want)
 	}
 	if got, want := labels(recentMenu(t, file)), []string{NoRecentLabel + "!"}; !slices.Equal(got, want) {
 		t.Errorf("empty Recent Workspaces = %v, want %v", got, want)
+	}
+	if got, want := labels(hostsMenu(t, file)), []string{NoHostsLabel + "!"}; !slices.Equal(got, want) {
+		t.Errorf("empty SSH Hosts = %v, want %v", got, want)
+	}
+	// Wails spells the shortcut its own way on each platform.
+	accel := application.NewMenuItem("").SetAccelerator("CmdOrCtrl+O").GetAccelerator()
+	if got := file.FindByLabel(OpenLocalLabel).GetAccelerator(); got != accel {
+		t.Errorf("%s accelerator = %q, want %q", OpenLocalLabel, got, accel)
+	}
+}
+
+func TestRefreshHostsRebuildsTheSubmenu(t *testing.T) {
+	hosts := []string{"box", "prod"}
+	calls := 0
+	s := NewService(func() []string { calls++; return slices.Clone(hosts) })
+	root := application.NewMenu()
+	file := root.AddSubmenu("File")
+	s.Attach(root, file, func() window.Target { return nil })
+	if got := labels(hostsMenu(t, file)); !slices.Equal(got, hosts) {
+		t.Errorf("SSH Hosts = %v, want %v", got, hosts)
+	}
+
+	// Unchanged: the submenu keeps its items.
+	first := hostsMenu(t, file).ItemAt(0)
+	s.RefreshHosts()
+	if calls != 2 || hostsMenu(t, file).ItemAt(0) != first {
+		t.Errorf("an unchanged list rebuilt the submenu (calls = %d)", calls)
+	}
+
+	hosts = []string{"dev"}
+	s.RefreshHosts()
+	if got := labels(hostsMenu(t, file)); !slices.Equal(got, hosts) {
+		t.Errorf("after a change = %v, want %v", got, hosts)
+	}
+
+	hosts = nil
+	s.RefreshHosts()
+	if got, want := labels(hostsMenu(t, file)), []string{NoHostsLabel + "!"}; !slices.Equal(got, want) {
+		t.Errorf("after removing every host = %v, want %v", got, want)
+	}
+}
+
+func TestRefreshHostsBeforeAttachDoesNothing(t *testing.T) {
+	called := false
+	s := NewService(func() []string { called = true; return nil })
+	s.RefreshHosts()
+	if called {
+		t.Error("read ~/.ssh/config before the menu was attached")
 	}
 }
 
@@ -94,7 +151,7 @@ func TestSetRecentRebuildsTheSubmenu(t *testing.T) {
 }
 
 func TestSetRecentBeforeAttachIsKept(t *testing.T) {
-	s := NewService()
+	s := NewService(func() []string { return nil })
 	s.SetRecent([]Workspace{{"a", "a"}})
 	root := application.NewMenu()
 	file := root.AddSubmenu("File")
@@ -120,10 +177,14 @@ func TestPickingTellsTheWindowInFront(t *testing.T) {
 	s.openRecent("recent:prod:/srv")
 	s.clearRecent()
 	s.closeWorkspace()
+	s.openLocal()
+	s.connectHost("prod")
 	want := []sent{
 		{7, EventOpenRecent, "recent:prod:/srv"},
 		{7, EventClearRecent, ""},
 		{7, EventCloseWorkspace, ""},
+		{7, EventOpenLocal, ""},
+		{7, EventConnectHost, "prod"},
 	}
 	if !slices.Equal(*got, want) {
 		t.Errorf("sent %v, want %v", *got, want)
@@ -140,7 +201,7 @@ func TestPickingWithNoWindowInFrontTellsNobody(t *testing.T) {
 }
 
 func TestNewServiceSendsNothingBeforeAttach(t *testing.T) {
-	s := NewService()
+	s := NewService(func() []string { return nil })
 	called := false
 	s.emit = func(window.Target, string, any) { called = true }
 	s.closeWorkspace()
@@ -150,7 +211,7 @@ func TestNewServiceSendsNothingBeforeAttach(t *testing.T) {
 }
 
 func TestRecentReturnsACopy(t *testing.T) {
-	s := NewService()
+	s := NewService(func() []string { return nil })
 	if got := s.Recent(); len(got) != 0 {
 		t.Errorf("Recent() = %v, want none", got)
 	}

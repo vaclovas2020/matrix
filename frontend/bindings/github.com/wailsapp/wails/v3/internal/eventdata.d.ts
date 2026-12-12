@@ -18,6 +18,8 @@ declare module "@wailsio/runtime" {
             "menu:check-updates": string;
             "menu:clear-recent": string;
             "menu:close-workspace": string;
+            "menu:connect-host": string;
+            "menu:open-local": string;
             "menu:open-recent": string;
             "ssh:disconnected": string;
             "ssh:hostkey": sshconn$0.HostKeyPrompt;
