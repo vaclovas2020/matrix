@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, type ConnectResult } from "./api";
-import { connect, openRecentFromMenu, restoreWorkspace } from "./connect";
+import { connect, connectHostFromMenu, openRecentFromMenu, restoreWorkspace } from "./connect";
 import { useApp, type Dialog } from "./store";
 import { openFileTab, remote, target } from "./test/fixtures";
 import { emit } from "./test/wails-runtime";
@@ -213,6 +213,47 @@ describe("opening from File › Recent Workspaces", () => {
     expect(useApp.getState().dialog).toBeNull();
     expect(SSH.Connect).not.toHaveBeenCalled();
     expect(SSH.Disconnect).not.toHaveBeenCalled();
+    expect(useApp.getState().restoring).toBe("recent:me@box:/srv/app");
+  });
+});
+
+describe("connectHostFromMenu", () => {
+  const local = { id: "local", label: "This Mac", host: "", user: "", port: 0, home: "" };
+
+  it("closes a local folder and connects to the host, showing which one meanwhile", async () => {
+    useApp.setState({ conn: local, root: "/Users/me/notes", files: [openFileTab("/Users/me/notes/a.md")] });
+    replies(connected);
+    const opening = connectHostFromMenu("box");
+    expect(useApp.getState().restoring).toBe("host:box");
+    await opening;
+    expect(SSH.Connect).toHaveBeenCalledWith(expect.objectContaining({ host: "box", user: "", port: 0 }));
+    expect(useApp.getState()).toMatchObject({ conn: remote, target: { host: "box" }, root: null, files: [], restoring: null });
+  });
+
+  it("asks before leaving a remote workspace, and keeps it if the user cancels", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    const opening = connectHostFromMenu("prod");
+    expect(await answer("cancel")).toMatchObject({ message: "Opening prod disconnects from me@box and closes its terminals." });
+    await opening;
+    expect(SSH.Connect).not.toHaveBeenCalled();
+    expect(useApp.getState()).toMatchObject({ conn: remote, root: "/srv/app", restoring: null });
+
+    replies(connected);
+    const again = connectHostFromMenu("prod");
+    await answer("close");
+    await again;
+    expect(SSH.Disconnect).toHaveBeenCalledWith("c1");
+    expect(useApp.getState()).toMatchObject({ conn: remote, target: { host: "prod" }, restoring: null });
+  });
+
+  it("does nothing for the host already connected, while a dialog is open or another workspace opens", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    await connectHostFromMenu("box");
+    useApp.setState({ conn: null, target: null, root: null, dialog: { title: "t" } as never });
+    await connectHostFromMenu("prod");
+    useApp.setState({ dialog: null, restoring: "recent:me@box:/srv/app" });
+    await connectHostFromMenu("prod");
+    expect(SSH.Connect).not.toHaveBeenCalled();
     expect(useApp.getState().restoring).toBe("recent:me@box:/srv/app");
   });
 });

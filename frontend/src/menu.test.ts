@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { FS, Menu } from "./api";
+import { FS, Menu, SSH } from "./api";
 import { menuLabel, reportRecent } from "./menu";
 import { loadRecent, openFolder, useApp } from "./store";
 import { remote, target } from "./test/fixtures";
@@ -58,4 +58,21 @@ it("opens the workspace picked in the menu", async () => {
   vi.mocked(FS.ResolveDir).mockImplementation((async (_id: string, dir: string) => dir) as unknown as typeof FS.ResolveDir);
   await emit("menu:open-recent", "recent:This Mac:/Users/me/notes");
   expect(useApp.getState()).toMatchObject({ conn: { id: "local" }, root: "/Users/me/notes" });
+});
+
+it("asks for a local file or folder, but not while a dialog is open", async () => {
+  vi.mocked(FS.PickLocal).mockResolvedValue({ root: "", file: "" });
+  useApp.setState({ dialog: { title: "t", message: "", buttons: [], resolve: () => {} } as never });
+  await emit("menu:open-local");
+  expect(FS.PickLocal).not.toHaveBeenCalled();
+  useApp.setState({ dialog: null });
+  await emit("menu:open-local");
+  expect(FS.PickLocal).toHaveBeenCalledOnce();
+});
+
+it("connects to the host picked in the menu", async () => {
+  vi.mocked(SSH.Connect).mockResolvedValue({ connection: remote, needPassword: false, needPassphrase: "", error: "" });
+  await emit("menu:connect-host", "box");
+  expect(SSH.Connect).toHaveBeenCalledWith(expect.objectContaining({ host: "box", user: "", port: 0 }));
+  expect(useApp.getState()).toMatchObject({ conn: remote, target: { host: "box" } });
 });
