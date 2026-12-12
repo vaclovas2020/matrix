@@ -295,7 +295,7 @@ describe("workspace sessions", () => {
   const sessions = () => JSON.parse(localStorage.getItem("matrix.sessions") ?? "{}");
   const save = (key: string, session: object) =>
     localStorage.setItem("matrix.sessions", JSON.stringify({ ...sessions(), [key]: session }));
-  const session = (over: object = {}) => ({ files: [], active: null, sidebarView: "files", sidebarOpen: true, ...over });
+  const session = (over: object = {}) => ({ files: [], active: null, sidebarView: "files", sidebarOpen: true, terminalOpen: false, ...over });
   /** Reads every file as text, waiting for `gate` if given. */
   const readAll = (gate?: Promise<void>) =>
     vi.mocked(FS.ReadFile).mockImplementation((async (_id: string, path: string) => {
@@ -317,6 +317,42 @@ describe("workspace sessions", () => {
     expect(sessions()["recent:me@box:/repo"]).toEqual(session({ files: ["/repo/a", "/repo/b"], active: "/repo/b", sidebarView: "git" }));
     store.toggleSidebar(false);
     expect(sessions()["recent:me@box:/repo"].sidebarOpen).toBe(false);
+  });
+
+  it("saves whether the terminal panel is open", async () => {
+    await store.openFolder(remote, "/repo");
+    store.toggleTerminal(true);
+    expect(sessions()["recent:me@box:/repo"].terminalOpen).toBe(true);
+    store.toggleTerminal(false);
+    expect(sessions()["recent:me@box:/repo"].terminalOpen).toBe(false);
+  });
+
+  it("opens the terminal panel with a new shell in the workspace when it was open", async () => {
+    save("recent:me@box:/repo", session({ terminalOpen: true }));
+    await store.openFolder(remote, "/repo");
+    expect(state().terminalOpen).toBe(true);
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", connId: "c1", cwd: "/repo" }));
+  });
+
+  it("closes the terminal panel when it was closed, and leaves it alone in an older session", async () => {
+    useApp.setState({ terms: [termTab("t1", { kind: "local" })], terminalOpen: true });
+    save("recent:me@box:/a", session());
+    await store.openFolder(remote, "/a");
+    expect(state().terminalOpen).toBe(false);
+    useApp.setState({ terminalOpen: true });
+    save("recent:me@box:/b", { files: [], active: null, sidebarView: "files", sidebarOpen: true });
+    await store.openFolder(remote, "/b");
+    expect(state().terminalOpen).toBe(true);
+    expect(Term.Open).not.toHaveBeenCalled();
+  });
+
+  it("keeps the terminal panel open in the session of a workspace closed with a remote shell", async () => {
+    await store.openFolder(remote, "/repo");
+    useApp.setState({ terms: [termTab("t1")], activeTerm: "t1", terminalOpen: true });
+    await store.disconnect();
+    expect(Term.Close).toHaveBeenCalledWith("t1");
+    expect(state()).toMatchObject({ terms: [], terminalOpen: false });
+    expect(sessions()["recent:me@box:/repo"].terminalOpen).toBe(true);
   });
 
   it("saves a diff or terminal tab in front as no current file", async () => {
