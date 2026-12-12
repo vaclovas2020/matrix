@@ -1,9 +1,12 @@
 import { Events } from "@wailsio/runtime";
 import { FS, SSH, basename, errMsg, type ConnectionInfo } from "./api";
 import {
+  closeWorkspaceToOpen,
   confirmDialog,
   connectionLost,
   isLocal,
+  isOpenHere,
+  loadRecent,
   openFolder,
   openLocalFolder,
   promptText,
@@ -82,6 +85,23 @@ export async function openRecent(r: Recent) {
     await openFolder(conn, await FS.ResolveDir(conn.id, r.root));
   } catch (e) {
     toast(`${r.root}: ${errMsg(e)}`, true);
+  }
+}
+
+/**
+ * Opens a workspace picked in File › Recent Workspaces in place of this window's one. Does
+ * nothing if it is already open here, is no longer in the list, or another is still opening.
+ */
+export async function openRecentFromMenu(key: string) {
+  const r = loadRecent().find((x) => recentKey(x) === key);
+  if (!r || useApp.getState().restoring || isOpenHere(r)) return;
+  useApp.setState({ restoring: key });
+  try {
+    // A local folder closes the workspace itself (see openLocalFolder).
+    if (!r.local && !(await closeWorkspaceToOpen(`${r.root} on ${r.label}`))) return;
+    await openRecent(r);
+  } finally {
+    useApp.setState({ restoring: null });
   }
 }
 

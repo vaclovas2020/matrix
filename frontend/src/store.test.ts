@@ -352,6 +352,45 @@ describe("recent workspaces", () => {
     localStorage.setItem("matrix.recent", "{oops");
     expect(store.loadRecent()).toEqual([]);
   });
+
+  it("tells the menu and views whenever the list changes", async () => {
+    const version = () => state().recentVersion;
+    await store.openFolder(remote, "/a");
+    expect(version()).toBe(1);
+    store.forgetRecent({ ...target, label: "me@box", root: "/a" });
+    expect(version()).toBe(2);
+    store.clearRecent();
+    expect(version()).toBe(3);
+  });
+
+  it("knows which one is open in this window", async () => {
+    await store.openFolder(remote, "/a");
+    expect(store.isOpenHere({ ...target, label: "me@box", root: "/a" })).toBe(true);
+    expect(store.isOpenHere({ ...target, label: "me@box", root: "/b" })).toBe(false);
+    expect(store.isOpenHere({ ...target, label: "other", root: "/a" })).toBe(false);
+  });
+
+  it("clearing empties the list but keeps this window's tabs and what reopens at launch", async () => {
+    const sessions = () => JSON.parse(localStorage.getItem("matrix.sessions") ?? "{}");
+    await store.openFolder(remote, "/a");
+    useApp.setState({ files: [openFileTab("/a/x")] });
+    await store.openFolder(remote, "/b");
+    useApp.setState({ files: [openFileTab("/b/y")] });
+    expect(Object.keys(sessions())).toEqual(["recent:me@box:/a", "recent:me@box:/b"]);
+    store.clearRecent();
+    expect(store.loadRecent()).toEqual([]);
+    expect(Object.keys(sessions())).toEqual(["recent:me@box:/b"]);
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+    expect(store.workspaceToRestore()).toMatchObject({ root: "/b" });
+  });
+
+  it("clearing with no workspace open drops every session", () => {
+    localStorage.setItem("matrix.sessions", JSON.stringify({ "recent:me@box:/a": {} }));
+    useApp.setState({ root: null });
+    store.clearRecent();
+    expect(localStorage.getItem("matrix.sessions")).toBe("{}");
+  });
 });
 
 describe("reopening the last workspace", () => {
@@ -371,6 +410,24 @@ describe("reopening the last workspace", () => {
   it("a new window starts empty", () => {
     store.openFolder(remote, "/a");
     window.history.replaceState(null, "", "/?new");
+    expect(store.workspaceToRestore()).toBeNull();
+  });
+
+  it("a window opened from the Dock's Recent Workspaces opens the one picked, once", () => {
+    store.openFolder(remote, "/a");
+    store.openFolder(remote, "/my app&b");
+    window.history.replaceState(null, "", `/?new&open=${encodeURIComponent("recent:me@box:/a")}`);
+    expect(store.workspaceToRestore()).toEqual({ ...target, label: "me@box", root: "/a" });
+    expect(store.workspaceToRestore()).toBeNull();
+    sessionStorage.clear();
+    // Go escapes the key with url.QueryEscape, which writes spaces as "+".
+    window.history.replaceState(null, "", "/?new&open=recent%3Ame%40box%3A%2Fmy+app%26b");
+    expect(store.workspaceToRestore()).toMatchObject({ root: "/my app&b" });
+  });
+
+  it("a window opened for a workspace no longer listed starts empty", () => {
+    store.openFolder(remote, "/a");
+    window.history.replaceState(null, "", "/?new&open=recent%3Ame%40box%3A%2Fgone");
     expect(store.workspaceToRestore()).toBeNull();
   });
 

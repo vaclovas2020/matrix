@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FS, SSH, errMsg, type Host } from "../api";
 import { connect, openRecent } from "../connect";
-import { forgetRecent, loadRecent, openFolder, openLocal, recentKey, toast, useApp, type Recent } from "../store";
+import { forgetRecent, loadRecent, openFolder, openLocal, recentKey, toast, useApp } from "../store";
 import { Button, Icon, IconButton, SectionHeader, inputClass } from "./ui";
 
 /** Shown when not connected: recent workspaces, local files, hosts from ~/.ssh/config, and a manual form. */
 export function ConnectionPanel() {
   const [hosts, setHosts] = useState<Host[]>([]);
-  const [recent, setRecent] = useState<Recent[]>(loadRecent);
+  // Renders again when the list changes, e.g. from File › Recent Workspaces or another window.
+  useApp((s) => s.recentVersion);
+  const recent = loadRecent();
   const [own, setBusy] = useState<string | null>(null);
   // The workspace reopened at launch shows as busy too.
   const busy = useApp((s) => own ?? s.restoring);
@@ -60,10 +62,7 @@ export function ConnectionPanel() {
                     icon="close"
                     title="Remove from recent"
                     className="invisible group-hover:visible"
-                    onClick={() => {
-                      forgetRecent(r);
-                      setRecent(loadRecent());
-                    }}
+                    onClick={() => forgetRecent(r)}
                   />
                 </li>
               );

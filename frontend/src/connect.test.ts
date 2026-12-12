@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, type ConnectResult } from "./api";
-import { connect, restoreWorkspace } from "./connect";
+import { connect, openRecentFromMenu, restoreWorkspace } from "./connect";
 import { useApp, type Dialog } from "./store";
-import { remote, target } from "./test/fixtures";
+import { openFileTab, remote, target } from "./test/fixtures";
 import { emit } from "./test/wails-runtime";
 
 vi.mock("./buffers");
@@ -150,5 +150,69 @@ describe("reopening the last workspace at launch", () => {
     await restoreWorkspace();
     expect(SSH.Connect).not.toHaveBeenCalled();
     expect(useApp.getState().restoring).toBeNull();
+  });
+});
+
+describe("opening from File › Recent Workspaces", () => {
+  const box = { ...target, label: "me@box", root: "/srv/app" };
+  const notes = { host: "", user: "", port: 0, label: "This Mac", root: "/Users/me/notes", local: true };
+  const other = { ...target, label: "me@box", root: "/srv/other" };
+  const local = { id: "local", label: "This Mac", host: "", user: "", port: 0, home: "" };
+
+  beforeEach(() => {
+    localStorage.setItem("matrix.recent", JSON.stringify([box, notes, other]));
+    vi.mocked(FS.ResolveDir).mockImplementation((async (_id: string, dir: string) => dir) as unknown as typeof FS.ResolveDir);
+  });
+
+  it("closes a local folder and connects to the host, showing which one meanwhile", async () => {
+    useApp.setState({ conn: local, root: "/Users/me/notes", files: [openFileTab("/Users/me/notes/a.md")] });
+    replies(connected);
+    const opening = openRecentFromMenu("recent:me@box:/srv/app");
+    expect(useApp.getState().restoring).toBe("recent:me@box:/srv/app");
+    await opening;
+    expect(useApp.getState()).toMatchObject({ conn: remote, target, root: "/srv/app", files: [], restoring: null, dialog: null });
+  });
+
+  it("asks before leaving a remote workspace, and disconnects from it", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    replies(connected);
+    const opening = openRecentFromMenu("recent:me@box:/srv/other");
+    expect(await answer("close")).toMatchObject({
+      title: "Close remote workspace?",
+      message: "Opening /srv/other on me@box disconnects from me@box and closes its terminals.",
+    });
+    await opening;
+    expect(SSH.Disconnect).toHaveBeenCalledWith("c1");
+    expect(useApp.getState()).toMatchObject({ conn: remote, root: "/srv/other", restoring: null });
+  });
+
+  it("keeps the remote workspace if the user cancels", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    const opening = openRecentFromMenu("recent:me@box:/srv/other");
+    await answer("cancel");
+    await opening;
+    expect(SSH.Disconnect).not.toHaveBeenCalled();
+    expect(SSH.Connect).not.toHaveBeenCalled();
+    expect(useApp.getState()).toMatchObject({ conn: remote, root: "/srv/app", restoring: null });
+  });
+
+  it("opens a local folder in place of a remote workspace once the user agrees", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    const opening = openRecentFromMenu("recent:This Mac:/Users/me/notes");
+    expect(await answer("close")).toMatchObject({ message: "Opening local files disconnects from me@box and closes its terminals." });
+    await opening;
+    expect(useApp.getState()).toMatchObject({ conn: { id: "local" }, target: null, root: "/Users/me/notes", restoring: null });
+  });
+
+  it("does nothing for the workspace already open, one no longer listed, or while another opens", async () => {
+    useApp.setState({ conn: remote, target, root: "/srv/app" });
+    await openRecentFromMenu("recent:me@box:/srv/app");
+    await openRecentFromMenu("recent:me@box:/gone");
+    useApp.setState({ conn: null, target: null, root: null, restoring: "recent:me@box:/srv/app" });
+    await openRecentFromMenu("recent:me@box:/srv/other");
+    expect(useApp.getState().dialog).toBeNull();
+    expect(SSH.Connect).not.toHaveBeenCalled();
+    expect(SSH.Disconnect).not.toHaveBeenCalled();
+    expect(useApp.getState().restoring).toBe("recent:me@box:/srv/app");
   });
 });
