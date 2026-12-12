@@ -291,6 +291,137 @@ describe("reopening the last workspace", () => {
   });
 });
 
+describe("workspace sessions", () => {
+  const sessions = () => JSON.parse(localStorage.getItem("matrix.sessions") ?? "{}");
+  const save = (key: string, session: object) =>
+    localStorage.setItem("matrix.sessions", JSON.stringify({ ...sessions(), [key]: session }));
+  const session = (over: object = {}) => ({ files: [], active: null, sidebarView: "files", sidebarOpen: true, ...over });
+  /** Reads every file as text, waiting for `gate` if given. */
+  const readAll = (gate?: Promise<void>) =>
+    vi.mocked(FS.ReadFile).mockImplementation((async (_id: string, path: string) => {
+      await gate;
+      if (path.includes("gone")) throw new Error("no such file");
+      return content(path, { binary: path.endsWith(".png") });
+    }) as unknown as typeof FS.ReadFile);
+
+  beforeEach(() => {
+    useApp.setState({ root: null });
+    // The state set up for every test was saved as a session of /repo.
+    localStorage.removeItem("matrix.sessions");
+  });
+
+  it("saves the tabs, the current file and the sidebar as they change", async () => {
+    await store.openFolder(remote, "/repo");
+    useApp.setState({ files: [openFileTab("/repo/a"), openFileTab("/repo/b")], active: "/repo/b" });
+    store.selectSidebarView("git");
+    expect(sessions()["recent:me@box:/repo"]).toEqual(session({ files: ["/repo/a", "/repo/b"], active: "/repo/b", sidebarView: "git" }));
+    store.toggleSidebar(false);
+    expect(sessions()["recent:me@box:/repo"].sidebarOpen).toBe(false);
+  });
+
+  it("saves a diff or terminal tab in front as no current file", async () => {
+    await store.openFolder(remote, "/repo");
+    useApp.setState({ files: [openFileTab("/repo/a")], active: "term:t1" });
+    expect(sessions()["recent:me@box:/repo"]).toMatchObject({ files: ["/repo/a"], active: null });
+  });
+
+  it("reopens them in their order when the workspace opens", async () => {
+    save("recent:me@box:/repo", session({ files: ["/repo/a", "/repo/gone", "/repo/i.png", "/repo/c"], active: "/repo/c", sidebarView: "git", sidebarOpen: false }));
+    readAll();
+    await store.openFolder(remote, "/repo");
+    expect(state().files.map((f) => f.path)).toEqual(["/repo/a", "/repo/i.png", "/repo/c"]);
+    expect(state().files[1].notice).toMatch(/binary/);
+    expect(buffers.create).toHaveBeenCalledTimes(2);
+    expect(state()).toMatchObject({ active: "/repo/c", sidebarView: "git", sidebarOpen: false });
+    // What is shown now is what is saved: the file that is gone is left out.
+    expect(sessions()["recent:me@box:/repo"].files).toEqual(["/repo/a", "/repo/i.png", "/repo/c"]);
+  });
+
+  it("opens a file picked on this Mac after the tabs of its folder", async () => {
+    save("recent:This Mac:/notes", session({ files: ["/notes/a", "/notes/b"], active: "/notes/a" }));
+    readAll();
+    const opening = store.openLocalFolder("/notes", "/notes/new");
+    await answer("close");
+    await opening;
+    expect(state().files.map((f) => f.path)).toEqual(["/notes/a", "/notes/b", "/notes/new"]);
+    expect(state().active).toBe("/notes/new");
+  });
+
+  it("makes the first tab current when no file was", async () => {
+    save("recent:me@box:/repo", session({ files: ["/repo/a", "/repo/b"] }));
+    readAll();
+    await store.openFolder(remote, "/repo");
+    expect(state().active).toBe("/repo/a");
+  });
+
+  it("leaves the sidebar alone for a workspace without a session", async () => {
+    useApp.setState({ sidebarView: "git", sidebarOpen: false });
+    await store.openFolder(remote, "/repo");
+    expect(state()).toMatchObject({ files: [], sidebarView: "git", sidebarOpen: false });
+    expect(FS.ReadFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps a file the user opened meanwhile, after the restored ones and in front", async () => {
+    save("recent:me@box:/repo", session({ files: ["/repo/a", "/repo/b"], active: "/repo/a" }));
+    let release!: () => void;
+    readAll(new Promise((r) => (release = r)));
+    const opening = store.openFolder(remote, "/repo");
+    useApp.setState({ files: [openFileTab("/repo/b"), openFileTab("/repo/x")], active: "/repo/x" });
+    // Nothing is saved until the tabs are back.
+    expect(sessions()["recent:me@box:/repo"].files).toEqual(["/repo/a", "/repo/b"]);
+    release();
+    await opening;
+    expect(state().files.map((f) => f.path)).toEqual(["/repo/a", "/repo/b", "/repo/x"]);
+    expect(state().active).toBe("/repo/x");
+    expect(sessions()["recent:me@box:/repo"]).toMatchObject({ files: ["/repo/a", "/repo/b", "/repo/x"], active: "/repo/x" });
+  });
+
+  it("drops the tabs if another workspace opened meanwhile", async () => {
+    save("recent:me@box:/repo", session({ files: ["/repo/a"] }));
+    let release!: () => void;
+    readAll(new Promise((r) => (release = r)));
+    const opening = store.openFolder(remote, "/repo");
+    useApp.setState({ root: "/other" });
+    release();
+    await opening;
+    expect(state().files).toEqual([]);
+  });
+
+  it("ignores damaged storage", async () => {
+    localStorage.setItem("matrix.sessions", "{oops");
+    await store.openFolder(remote, "/repo");
+    localStorage.setItem("matrix.sessions", "[1]");
+    await store.openFolder(remote, "/repo");
+    save("recent:me@box:/repo", { files: "nope", sidebarView: "odd" });
+    await store.openFolder(remote, "/repo");
+    expect(state()).toMatchObject({ files: [], sidebarView: "files", sidebarOpen: true });
+  });
+
+  it("keeps the session when the workspace is closed, but not after the connection drops", async () => {
+    await store.openFolder(remote, "/repo");
+    useApp.setState({ files: [openFileTab("/repo/a")], active: "/repo/a" });
+    store.connectionLost("c1");
+    useApp.setState({ files: [] });
+    expect(sessions()["recent:me@box:/repo"].files).toEqual(["/repo/a"]);
+    useApp.setState({ conn: remote, files: [openFileTab("/repo/a")] });
+    await store.disconnect();
+    expect(sessions()["recent:me@box:/repo"].files).toEqual(["/repo/a"]);
+  });
+
+  it("forgets the session of a workspace that left the recent list", async () => {
+    for (let i = 0; i < 12; i++) {
+      await store.openFolder(remote, `/r${i}`);
+      useApp.setState({ files: [openFileTab(`/r${i}/a`)] });
+    }
+    expect(Object.keys(sessions())).toHaveLength(12);
+    await store.openFolder(remote, "/r12");
+    expect(sessions()["recent:me@box:/r0"]).toBeUndefined();
+    store.forgetRecent({ ...target, label: "me@box", root: "/r11" });
+    expect(sessions()["recent:me@box:/r11"]).toBeUndefined();
+    expect(sessions()["recent:me@box:/r10"]).toBeDefined();
+  });
+});
+
 describe("terminals", () => {
   it("starts in the open folder on the remote host", async () => {
     await store.newTerminal("remote");

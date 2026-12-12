@@ -79,7 +79,7 @@ export async function openRecent(r: Recent) {
   const conn = await connect({ host: r.host, user: r.user, port: r.port });
   if (!conn) return;
   try {
-    openFolder(conn, await FS.ResolveDir(conn.id, r.root));
+    await openFolder(conn, await FS.ResolveDir(conn.id, r.root));
   } catch (e) {
     toast(`${r.root}: ${errMsg(e)}`, true);
   }

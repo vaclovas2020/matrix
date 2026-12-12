@@ -133,7 +133,7 @@ export function FolderPicker() {
   async function open(p: string) {
     setBusy(true);
     try {
-      openFolder(conn, await FS.ResolveDir(conn.id, p));
+      await openFolder(conn, await FS.ResolveDir(conn.id, p));
     } catch (e) {
       toast(errMsg(e), true);
     } finally {
