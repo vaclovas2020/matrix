@@ -561,6 +561,12 @@ describe("workspace sessions", () => {
     expect(state()).toMatchObject({ files: [], sidebarView: "files", sidebarOpen: true });
   });
 
+  it("reopens with the Claude view", async () => {
+    save("recent:me@box:/repo", session({ sidebarView: "claude" }));
+    await store.openFolder(remote, "/repo");
+    expect(state().sidebarView).toBe("claude");
+  });
+
   it("keeps the session when the workspace is closed, but not after the connection drops", async () => {
     await store.openFolder(remote, "/repo");
     useApp.setState({ files: [openFileTab("/repo/a")], active: "/repo/a" });
@@ -615,6 +621,114 @@ describe("terminals", () => {
     store.moveTerminal("t1", "panel");
     expect(state()).toMatchObject({ active: null, activeTerm: "t1", terminalOpen: true });
     expect(Term.Close).not.toHaveBeenCalled();
+  });
+});
+
+describe("Claude sessions", () => {
+  const id = "0a68c73b-7b5a-4554-a5aa-f3098d635b68";
+
+  it("resumes a session in a tab of the main area, named after it", async () => {
+    await store.resumeClaude({ id, title: "Fix the build" });
+    const tab = state().terms[0];
+    expect(tab).toMatchObject({ kind: "remote", title: "Fix the build", session: id, place: "editor" });
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", connId: "c1", cwd: "/repo", command: `claude --resume ${id}` }));
+    expect(state().active).toBe(store.termKey(tab.id));
+    expect(store.isClaudeTab(tab)).toBe(true);
+  });
+
+  it("runs on this Mac in a local folder", async () => {
+    useApp.setState({ conn: { ...remote, id: "local" }, target: null });
+    await store.resumeClaude({ id, title: "t" });
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "local", connId: "", cwd: "/repo" }));
+  });
+
+  it("shows the tab already running the session instead of starting another", async () => {
+    useApp.setState({ terms: [termTab("t1", { session: id, place: "panel" })], terminalOpen: false });
+    await store.resumeClaude({ id, title: "t" });
+    expect(Term.Open).not.toHaveBeenCalled();
+    expect(state()).toMatchObject({ activeTerm: "t1", terminalOpen: true });
+    expect(terminals.focus).toHaveBeenCalledWith("t1");
+  });
+
+  it("starts it again when its tab has ended", async () => {
+    useApp.setState({ terms: [termTab("t1", { session: id, exited: true })] });
+    await store.resumeClaude({ id, title: "t" });
+    expect(Term.Open).toHaveBeenCalledTimes(1);
+    expect(state().terms).toHaveLength(2);
+  });
+
+  it("removes a session once the user agrees, closing its tab first", async () => {
+    useApp.setState({ terms: [termTab("t1", { session: id }), termTab("t2")] });
+    let removing = store.removeClaudeSession({ id, title: "Fix the build" });
+    await answer("cancel");
+    expect(await removing).toBe(false);
+    expect(FS.DeleteClaudeSession).not.toHaveBeenCalled();
+
+    removing = store.removeClaudeSession({ id, title: "Fix the build" });
+    const dialog = await vi.waitUntil(() => state().dialog);
+    expect(dialog).toMatchObject({ title: "Remove Claude session?", message: expect.stringContaining("Its tab is closed.") });
+    await answer("remove");
+    expect(await removing).toBe(true);
+    expect(FS.DeleteClaudeSession).toHaveBeenCalledWith("c1", "/repo", id);
+    expect(Term.Close).toHaveBeenCalledWith("t1");
+    expect(state().terms.map((t) => t.id)).toEqual(["t2"]);
+  });
+
+  it("says so when a session can't be removed", async () => {
+    vi.mocked(FS.DeleteClaudeSession).mockRejectedValue(new Error("read-only"));
+    const removing = store.removeClaudeSession({ id, title: "t" });
+    expect(state().dialog).toMatchObject({ message: expect.not.stringContaining("tab") });
+    await answer("remove");
+    expect(await removing).toBe(false);
+    expect(state().toast).toMatchObject({ text: expect.stringContaining("read-only"), error: true });
+  });
+
+  it("removes all sessions, closing the Claude tabs of the workspace", async () => {
+    vi.mocked(FS.DeleteClaudeSessions).mockResolvedValue(3);
+    useApp.setState({
+      terms: [termTab("t1", { session: id }), termTab("t2", { title: "claude" }), termTab("t3"), termTab("t4", { title: "claude", kind: "local" })],
+    });
+    let removing = store.removeAllClaudeSessions();
+    expect(state().dialog).toMatchObject({ message: expect.stringContaining("Every Claude session of repo") });
+    expect(state().dialog).toMatchObject({ message: expect.stringContaining("The 2 open Claude tabs are closed.") });
+    await answer(null);
+    expect(await removing).toBe(false);
+
+    removing = store.removeAllClaudeSessions();
+    await answer("remove");
+    expect(await removing).toBe(true);
+    expect(FS.DeleteClaudeSessions).toHaveBeenCalledWith("c1", "/repo");
+    expect(state().terms.map((t) => t.id)).toEqual(["t3", "t4"]);
+    expect(state().toast).toMatchObject({ text: "Removed 3 Claude sessions.", error: false });
+
+    vi.mocked(FS.DeleteClaudeSessions).mockResolvedValue(1);
+    useApp.setState({ terms: [termTab("t5", { title: "claude" })] });
+    removing = store.removeAllClaudeSessions();
+    expect(state().dialog).toMatchObject({ message: expect.stringContaining("The open Claude tab is closed.") });
+    await answer("remove");
+    await removing;
+    expect(state().toast?.text).toBe("Removed 1 Claude session.");
+  });
+
+  it("says so when not all sessions could be removed", async () => {
+    vi.mocked(FS.DeleteClaudeSessions).mockRejectedValue(new Error("read-only"));
+    const removing = store.removeAllClaudeSessions();
+    expect(state().dialog).toMatchObject({ message: expect.not.stringContaining("tab") });
+    await answer("remove");
+    expect(await removing).toBe(true);
+    expect(state().toast).toMatchObject({ text: expect.stringContaining("read-only"), error: true });
+  });
+
+  it("removes nothing without an open folder", async () => {
+    useApp.setState({ root: null });
+    expect(await store.removeClaudeSession({ id, title: "t" })).toBe(false);
+    expect(await store.removeAllClaudeSessions()).toBe(false);
+    expect(state().dialog).toBeNull();
+  });
+
+  it("tells Claude tabs from shells", () => {
+    expect(store.isClaudeTab(termTab("t1", { title: "claude (2)" }))).toBe(true);
+    expect(store.isClaudeTab(termTab("t1", { title: "me@box" }))).toBe(false);
   });
 });
 

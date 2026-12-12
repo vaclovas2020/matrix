@@ -8,7 +8,7 @@ export type {
   HostKeyPrompt,
 } from "../bindings/github.com/vaclovas2020/matrix/internal/sshconn";
 export { Service as FS } from "../bindings/github.com/vaclovas2020/matrix/internal/remotefs";
-export type { Entry, FileContent } from "../bindings/github.com/vaclovas2020/matrix/internal/remotefs";
+export type { ClaudeSession, Entry, FileContent } from "../bindings/github.com/vaclovas2020/matrix/internal/remotefs";
 export { Service as Git } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
 export type { Branch, Commit, CommitFile, DeletedBranch, DeletedTag, FileDiff, FileStatus, RemoteBranch, Status as GitStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
 export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";

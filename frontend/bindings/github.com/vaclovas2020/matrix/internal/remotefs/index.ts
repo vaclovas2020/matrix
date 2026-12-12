@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    ClaudeSession,
     Entry,
     FileContent,
     LocalSelection,

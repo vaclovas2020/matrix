@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
-import { closeDiff, closeFile, closeTerminal, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
+import { closeDiff, closeFile, closeTerminal, isClaudeTab, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { DiffView, diffTitle } from "./DiffView";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
@@ -116,7 +116,7 @@ function TermTabButton({ tab, active }: { tab: TermTab; active: boolean }) {
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
-      <Icon name={tab.title.startsWith("claude") ? "sparkle" : "terminal"} className="size-3.5" />
+      <Icon name={isClaudeTab(tab) ? "sparkle" : "terminal"} className="size-3.5" />
       <span className={`truncate ${tab.exited ? "line-through opacity-60" : ""}`}>{tab.title}</span>
       <button
         className={button}

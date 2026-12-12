@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import * as terminals from "../terminals";
-import { closeTerminal, moveTerminal, newTerminal, openClaude, remoteConn, toggleTerminal, useApp, type TermPlace, type TermTab } from "../store";
+import { closeTerminal, isClaudeTab, moveTerminal, newTerminal, openClaude, remoteConn, toggleTerminal, useApp, type TermPlace, type TermTab } from "../store";
 import { Icon, IconButton } from "./ui";
 
 export function TerminalPanel() {
@@ -87,7 +87,7 @@ function TermTabButton({ tab, active }: { tab: TermTab; active: boolean }) {
         active ? "border-status text-fg" : "border-transparent text-fg-muted hover:text-fg"
       }`}
     >
-      <Icon name={tab.title.startsWith("claude") ? "sparkle" : "terminal"} className="size-3.5" />
+      <Icon name={isClaudeTab(tab) ? "sparkle" : "terminal"} className="size-3.5" />
       <span className={tab.exited ? "line-through opacity-60" : ""}>{tab.title}</span>
       <span className="text-[10px] text-fg-muted uppercase">{tab.kind === "local" ? "local" : ""}</span>
       <button
