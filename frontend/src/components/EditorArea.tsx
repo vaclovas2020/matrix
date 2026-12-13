@@ -14,6 +14,7 @@ import {
   isEditable,
   moveTerminal,
   openBlank,
+  openInMain,
   pageTitle,
   setMarkdownPreview,
   termKey,
@@ -23,8 +24,9 @@ import {
   type TermTab,
 } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
+import { useAboutInfo, versionLabel } from "../about";
 import { AboutView } from "./AboutView";
-import { BlankView } from "./BlankView";
+import { BlankView, NewSessionOptions } from "./BlankView";
 import { ChangelogView } from "./ChangelogView";
 import { DiffView, diffTitle } from "./DiffView";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -331,15 +333,30 @@ function CodeEditor({ path }: { path: string | null }) {
   return <div ref={host} className="absolute inset-0" />;
 }
 
+/**
+ * The main area with no tabs: the version, what to do next, and in an open folder, a new
+ * terminal or Claude Code session.
+ */
 function EmptyState() {
   const conn = useApp((s) => s.conn);
   const root = useApp((s) => s.root);
+  const workspace = useApp(hasWorkspace);
+  const info = useAboutInfo();
   const hint = !conn ? "Open a local file or folder, or connect to a host from the sidebar" : !root ? "Open a remote folder" : "Select a file to edit";
   return (
     <div className="absolute inset-0 grid place-items-center bg-app">
       <div className="flex flex-col items-center gap-3 text-fg-muted">
-        <span className="text-2xl font-light tracking-[0.3em] text-fg/40">MATRIX</span>
+        <div className="flex flex-col items-center gap-1">
+          <span className="text-2xl font-light tracking-[0.3em] text-fg/40">MATRIX</span>
+          {/* Keeps its line while the version is asked, so nothing below moves. */}
+          <span className="text-[12px] select-text">{info ? `Version ${versionLabel(info)}` : "\u00a0"}</span>
+        </div>
         <span>{hint}</span>
+        {workspace && (
+          <div className="mt-2 w-80">
+            <NewSessionOptions onPick={(what) => void openInMain(what)} />
+          </div>
+        )}
         <dl className="mt-2 grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[12px]">
           <dt className="text-right font-mono">⌘O</dt>
           <dd>Open local file or folder</dd>

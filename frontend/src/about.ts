@@ -1,6 +1,7 @@
 // About Matrix: a tab of the main area that Matrix › About Matrix opens, with the running
 // version and what the build was made with.
 import { Events } from "@wailsio/runtime";
+import { useEffect, useState } from "react";
 import { About, type AboutInfo } from "./api";
 import { ABOUT_KEY, openPage } from "./store";
 
@@ -14,6 +15,19 @@ export function aboutInfo(): Promise<AboutInfo | null> {
     info = null;
     return null;
   });
+  return info;
+}
+
+/** What the running build is, once the backend has said; null until then, or if it can't tell. */
+export function useAboutInfo(): AboutInfo | null {
+  const [info, setInfo] = useState<AboutInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    void aboutInfo().then((i) => live && setInfo(i));
+    return () => {
+      live = false;
+    };
+  }, []);
   return info;
 }
 

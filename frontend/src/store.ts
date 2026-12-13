@@ -984,13 +984,18 @@ export function closeBlank(key: string) {
   });
 }
 
-/**
- * Replaces a blank tab with a terminal in the main area, where new terminals run: a shell,
- * or Claude Code.
- */
-export function openFromBlank(key: string, what: "shell" | "claude") {
-  set((s) => ({ blanks: s.blanks.filter((k) => k !== key) }));
+/** What a blank tab, or the main area with no tabs, offers to open. */
+export type NewSession = "shell" | "claude";
+
+/** Opens a terminal in the main area, where new terminals run: a shell, or Claude Code. */
+export function openInMain(what: NewSession) {
   return newTerminal(defaultTermKind(), what === "claude" ? "claude" : undefined, "editor");
+}
+
+/** Replaces a blank tab with a terminal in the main area (see openInMain). */
+export function openFromBlank(key: string, what: NewSession) {
+  set((s) => ({ blanks: s.blanks.filter((k) => k !== key) }));
+  return openInMain(what);
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */

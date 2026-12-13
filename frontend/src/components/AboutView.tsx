@@ -1,24 +1,15 @@
 import { useEffect, useState } from "react";
 import { Browser, Clipboard } from "@wailsio/runtime";
 import icon from "../../../build/appicon.svg";
-import { REPO_URL, aboutInfo, aboutText, versionLabel } from "../about";
-import type { AboutInfo } from "../api";
+import { REPO_URL, aboutText, useAboutInfo, versionLabel } from "../about";
 import { CHANGELOG_KEY, openPage, useApp } from "../store";
 import { checkForUpdates, restartToUpdate } from "../updates";
 import { Button } from "./ui";
 
 /** The About Matrix tab: the version, updates, what the build was made with, and where Matrix lives. */
 export function AboutView() {
-  const [info, setInfo] = useState<AboutInfo | null>(null);
+  const info = useAboutInfo();
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void aboutInfo().then((i) => live && setInfo(i));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!copied) return;

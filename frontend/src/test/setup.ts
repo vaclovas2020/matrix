@@ -41,12 +41,12 @@ HTMLCanvasElement.prototype.getContext = () => null;
 
 // Don't import the app's own modules above or in here (other than api.ts): they would be
 // loaded before a test file can mock them.
-const { FS, Git, Menu, SSH, Term, Updates, Windows } = await import("../api");
+const { About, FS, Git, Menu, SSH, Term, Updates, Windows } = await import("../api");
 
 beforeEach(() => {
   localStorage.clear();
   // Go methods always return a promise, also when a test doesn't care about the answer.
-  for (const service of [FS, Git, Menu, SSH, Term, Updates, Windows])
+  for (const service of [About, FS, Git, Menu, SSH, Term, Updates, Windows])
     for (const method of Object.values(service)) if (vi.isMockFunction(method)) method.mockReset().mockResolvedValue(undefined);
 });
 
