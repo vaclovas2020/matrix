@@ -3,7 +3,7 @@ import { Browser, Clipboard } from "@wailsio/runtime";
 import icon from "../../../build/appicon.svg";
 import { REPO_URL, aboutInfo, aboutText, versionLabel } from "../about";
 import type { AboutInfo } from "../api";
-import { useApp } from "../store";
+import { CHANGELOG_KEY, openPage, useApp } from "../store";
 import { checkForUpdates, restartToUpdate } from "../updates";
 import { Button } from "./ui";
 
@@ -68,7 +68,9 @@ export function AboutView() {
         )}
         <div className="flex gap-4 text-[12px]">
           {link("GitHub", REPO_URL)}
-          {link("Releases", `${REPO_URL}/releases`)}
+          <button type="button" className="text-accent hover:underline" onClick={() => openPage(CHANGELOG_KEY)}>
+            Release Notes
+          </button>
           {link("License", `${REPO_URL}/blob/main/LICENSE`)}
         </div>
         <p className="text-[11px] text-fg-muted">© 2026 Vaclovas Lapinskis · MIT License</p>

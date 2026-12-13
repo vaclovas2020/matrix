@@ -867,27 +867,27 @@ describe("diffs", () => {
 describe("About Matrix", () => {
   it("opens one tab, after the others, and makes it current", () => {
     useApp.setState({ files: [openFileTab("/repo/x")], terms: [termTab("t1", { place: "editor" })], active: "/repo/x" });
-    store.openAbout();
-    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY });
+    store.openPage(store.ABOUT_KEY);
+    expect(state()).toMatchObject({ pages: ["about"], active: store.ABOUT_KEY });
     useApp.setState({ active: "/repo/x" });
-    store.openAbout();
-    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY });
+    store.openPage(store.ABOUT_KEY);
+    expect(state()).toMatchObject({ pages: ["about"], active: store.ABOUT_KEY });
   });
 
   it("closes with ⌘W, showing the tab before it", () => {
     useApp.setState({ terms: [termTab("t1", { place: "editor" })] });
-    store.openAbout();
+    store.openPage(store.ABOUT_KEY);
     store.closeActiveTab();
-    expect(state()).toMatchObject({ aboutOpen: false, active: "term:t1" });
+    expect(state()).toMatchObject({ pages: [], active: "term:t1" });
   });
 
   it("stays open when the workspace closes", async () => {
     useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });
-    store.openAbout();
+    store.openPage(store.ABOUT_KEY);
     expect(await store.disconnect()).toBe(true);
-    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY, files: [] });
-    store.closeAbout();
-    expect(state()).toMatchObject({ aboutOpen: false, active: null });
+    expect(state()).toMatchObject({ pages: ["about"], active: store.ABOUT_KEY, files: [] });
+    store.closePage(store.ABOUT_KEY);
+    expect(state()).toMatchObject({ pages: [], active: null });
   });
 });
 

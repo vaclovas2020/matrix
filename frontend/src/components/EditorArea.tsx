@@ -2,23 +2,25 @@ import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
 import {
-  ABOUT_KEY,
   canPreview,
-  closeAbout,
   closeDiff,
   closeFile,
+  closePage,
   closeTerminal,
   isClaudeTab,
   isEditable,
   moveTerminal,
+  pageTitle,
   setMarkdownPreview,
   termKey,
   useApp,
   type DiffTab,
+  type Page,
   type TermTab,
 } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { AboutView } from "./AboutView";
+import { ChangelogView } from "./ChangelogView";
 import { DiffView, diffTitle } from "./DiffView";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { ImageView } from "./ImageView";
@@ -35,14 +37,14 @@ export function EditorArea() {
   const activeFile = files.find((f) => f.path === active);
   const activeTerm = terms.find((t) => termKey(t.id) === active);
   const activeDiff = diffs.find((d) => d.key === active);
-  const aboutOpen = useApp((s) => s.aboutOpen);
-  const aboutActive = aboutOpen && active === ABOUT_KEY;
+  const pages = useApp((s) => s.pages);
+  const activePage = pages.find((p) => p === active);
   const previewable = useApp((s) => canPreview(s));
   const previewing = useApp((s) => s.markdownPreview) && previewable;
 
   return (
     <div className="relative flex h-full flex-col bg-app">
-      {files.length + diffs.length + terms.length > 0 || aboutOpen ? (
+      {files.length + diffs.length + terms.length + pages.length > 0 ? (
         <div className="flex h-9 shrink-0 overflow-x-auto bg-panel [&::-webkit-scrollbar]:h-1">
           {files.map((f) => {
             const isActive = f.path === active;
@@ -80,7 +82,9 @@ export function EditorArea() {
           {terms.map((t) => (
             <TermTabButton key={t.id} tab={t} active={t === activeTerm} />
           ))}
-          {aboutOpen && <AboutTabButton active={aboutActive} />}
+          {pages.map((p) => (
+            <PageTabButton key={p} page={p} active={p === activePage} />
+          ))}
           {previewable && <PreviewToggle previewing={previewing} />}
         </div>
       ) : null}
@@ -93,8 +97,9 @@ export function EditorArea() {
           <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
         )}
         {activeDiff && <DiffView tab={activeDiff} />}
-        {aboutActive && <AboutView />}
-        {!activeFile && !activeTerm && !activeDiff && !aboutActive && <EmptyState />}
+        {activePage === "about" && <AboutView />}
+        {activePage === "changelog" && <ChangelogView />}
+        {!activeFile && !activeTerm && !activeDiff && !activePage && <EmptyState />}
         {terms.map((t) => (
           <TerminalView key={t.id} id={t.id} visible={t === activeTerm} />
         ))}
@@ -156,23 +161,23 @@ function PreviewToggle({ previewing }: { previewing: boolean }) {
   );
 }
 
-/** Tab of About Matrix. */
-function AboutTabButton({ active }: { active: boolean }) {
+/** Tab of one of the app's pages, such as About Matrix. */
+function PageTabButton({ page, active }: { page: Page; active: boolean }) {
   return (
     <div
-      onClick={() => useApp.setState({ active: ABOUT_KEY })}
-      onAuxClick={(e) => e.button === 1 && closeAbout()}
+      onClick={() => useApp.setState({ active: page })}
+      onAuxClick={(e) => e.button === 1 && closePage(page)}
       className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
-      <span className="truncate">About Matrix</span>
+      <span className="truncate">{pageTitle(page)}</span>
       <button
         className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
         title="Close (⌘W)"
         onClick={(e) => {
           e.stopPropagation();
-          closeAbout();
+          closePage(page);
         }}
       >
         <Icon name="close" className="size-3.5" />

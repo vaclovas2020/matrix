@@ -49,6 +49,11 @@ export const MenuOpenLocal = "menu:open-local";
 export const MenuOpenRecent = "menu:open-recent";
 
 /**
+ * Name of the custom event "menu:release-notes".
+ */
+export const MenuReleaseNotes = "menu:release-notes";
+
+/**
  * Name of the custom event "ssh:disconnected".
  */
 export const SshDisconnected = "ssh:disconnected";

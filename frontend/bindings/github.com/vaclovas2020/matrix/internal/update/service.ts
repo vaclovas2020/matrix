@@ -38,6 +38,14 @@ export function CheckNow(): $CancellablePromise<$models.Status> {
 }
 
 /**
+ * Releases lists the latest published releases, newest first, with their notes.
+ * Pre-releases are left out. It works in development builds too.
+ */
+export function Releases(): $CancellablePromise<$models.Release[] | null> {
+    return $Call.ByID(1108336998);
+}
+
+/**
  * Restart quits and relaunches into the staged update.
  */
 export function Restart(): $CancellablePromise<void> {

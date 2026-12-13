@@ -66,8 +66,17 @@ export type TermPlace = "panel" | "editor";
 /** Key of a terminal's tab in the main area. File tabs use their path, which starts with "/". */
 export const termKey = (id: string) => `term:${id}`;
 
-/** Key of the About Matrix tab in the main area. */
-export const ABOUT_KEY = "about";
+/** Tabs of the main area with one of the app's own pages. A page's name is its tab's key. */
+export type Page = "about" | "changelog";
+export const ABOUT_KEY: Page = "about";
+export const CHANGELOG_KEY: Page = "changelog";
+
+const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes" };
+
+/** Whether a tab's key is a page's. */
+export const isPage = (key: string | null): key is Page => !!key && key in pageTitles;
+
+export const pageTitle = (page: Page) => pageTitles[page];
 
 /** Key of a diff's tab in the main area. source is the commit's hash, or "staged" or "changes". */
 export const diffKey = (source: string, path: string) => `diff:${source}:${path}`;
@@ -92,10 +101,12 @@ interface State {
   root: string | null;
   files: OpenFile[];
   diffs: DiffTab[];
-  /** Current tab of the main area: a file path, diffKey() of a diff, termKey(id) of a terminal shown there, or ABOUT_KEY. */
+  /** Current tab of the main area: a file path, diffKey() of a diff, termKey(id) of a terminal shown there, or a Page. */
   active: string | null;
-  /** Whether the About Matrix tab is open. */
-  aboutOpen: boolean;
+  /** The app's own pages open in the main area, in the order they were opened. */
+  pages: Page[];
+  /** The version that ran before an update, while the release notes greet the new one. */
+  changelogSince: string | null;
   terms: TermTab[];
   /** Current tab of the terminal panel. */
   activeTerm: string | null;
@@ -136,7 +147,8 @@ export const useApp = create<State>(() => ({
   files: [],
   diffs: [],
   active: null,
-  aboutOpen: false,
+  pages: [],
+  changelogSince: null,
   terms: [],
   activeTerm: null,
   draggingTerm: null,
@@ -163,12 +175,12 @@ export const remoteConn = (s: State) => (isLocal(s.conn) ? null : s.conn);
 
 const inPlace = (terms: TermTab[], place: TermPlace) => terms.filter((t) => t.place === place);
 
-/** Tabs of the main area in display order: files, diffs, terminals, then About Matrix. */
-const mainTabs = (s: Pick<State, "files" | "diffs" | "terms" | "aboutOpen">) => [
+/** Tabs of the main area in display order: files, diffs, terminals, then the app's pages. */
+const mainTabs = (s: Pick<State, "files" | "diffs" | "terms" | "pages">) => [
   ...s.files.map((f) => f.path),
   ...s.diffs.map((d) => d.key),
   ...inPlace(s.terms, "editor").map((t) => termKey(t.id)),
-  ...(s.aboutOpen ? [ABOUT_KEY] : []),
+  ...s.pages,
 ];
 
 /** The tab to show after `current` left `before`: the same one if it's still there, else its neighbour. */
@@ -323,8 +335,8 @@ export async function disconnect(): Promise<boolean> {
   set((s) => ({
     files: [],
     diffs: [],
-    // Local terminals in the main area and About Matrix stay open.
-    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms, aboutOpen: s.aboutOpen }), s.active),
+    // Local terminals in the main area and the app's pages stay open.
+    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms, pages: s.pages }), s.active),
     root: null,
     conn: null,
     target: null,
@@ -881,7 +893,7 @@ export function closeActiveTab() {
   if (!active) return;
   const term = terms.find((t) => termKey(t.id) === active);
   if (term) closeTerminal(term.id);
-  else if (active === ABOUT_KEY) closeAbout();
+  else if (isPage(active)) closePage(active);
   else if (get().diffs.some((d) => d.key === active)) closeDiff(active);
   else void closeFile(active);
 }
@@ -902,15 +914,18 @@ export function closeDiff(key: string) {
   });
 }
 
-// ---------- about ----------
+// ---------- the app's pages ----------
 
-/** Shows the About Matrix tab, opening it if it isn't open yet. */
-export function openAbout() {
-  set({ aboutOpen: true, active: ABOUT_KEY });
+/** Shows a page's tab, opening it if it isn't open yet. */
+export function openPage(page: Page) {
+  set((s) => ({ pages: s.pages.includes(page) ? s.pages : [...s.pages, page], active: page }));
 }
 
-export function closeAbout() {
-  set((s) => ({ aboutOpen: false, active: nextTab(mainTabs(s), mainTabs({ ...s, aboutOpen: false }), s.active) }));
+export function closePage(page: Page) {
+  set((s) => {
+    const pages = s.pages.filter((p) => p !== page);
+    return { pages, active: nextTab(mainTabs(s), mainTabs({ ...s, pages }), s.active) };
+  });
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */
