@@ -25,8 +25,11 @@ vi.mock("../terminals");
 const a = "/repo/a.txt";
 const b = "/repo/b.txt";
 const editor = () => monaco.editor.getEditors()[0];
+// What the build says it is. Asked once per file, so every test gets the same.
+const build = { version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" };
 
 beforeEach(() => {
+  vi.mocked(About.Info).mockResolvedValue(build);
   vi.mocked(terminals.attach).mockReturnValue(() => {});
   buffers.create(a, "first\nfile", () => {});
   buffers.create(b, "second", () => {});
@@ -101,6 +104,51 @@ describe("tabs", () => {
     await userEvent.click(screen.getByTitle("Move to terminal panel"));
     expect(useApp.getState()).toMatchObject({ active: b, activeTerm: "t1", terminalOpen: true });
     expect(Term.Close).not.toHaveBeenCalled();
+  });
+});
+
+describe("with no tabs", () => {
+  beforeEach(() => useApp.setState({ files: [], active: null }));
+
+  it.each([
+    ["without a workspace", { conn: null, root: null }],
+    ["before a folder is open", { root: null }],
+    ["in an open folder", {}],
+  ])("names the version %s", async (_name, over) => {
+    useApp.setState(over);
+    render(<EditorArea />);
+    expect(await screen.findByText("Version 1.3.0")).toBeInTheDocument();
+  });
+
+  it("offers a new terminal or Claude Code session only in an open folder", () => {
+    for (const [over, offered] of [
+      [{ conn: null, root: null }, false],
+      [{ root: null }, false],
+      [{}, true],
+    ] as const) {
+      useApp.setState({ conn: remote, root: "/repo", ...over });
+      const { unmount } = render(<EditorArea />);
+      expect(screen.queryByText("A shell on me@box") !== null).toBe(offered);
+      expect(screen.queryByText("Claude Code on me@box") !== null).toBe(offered);
+      // What it said before stays.
+      expect(screen.getByText("⌘O")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it.each([
+    ["New Terminal", ""],
+    ["New Claude Code Session", "claude"],
+  ])("opens %s in the main area", async (label, command) => {
+    vi.mocked(Term.Open).mockResolvedValue(undefined);
+    vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
+    render(<EditorArea />);
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", cwd: "/repo", command }));
+    const [term] = useApp.getState().terms;
+    expect(term.place).toBe("editor");
+    expect(useApp.getState().active).toBe(termKey(term.id));
+    expect(screen.queryByText("A shell on me@box")).not.toBeInTheDocument();
   });
 });
 
@@ -222,7 +270,6 @@ describe("blank tabs", () => {
 
 describe("About Matrix", () => {
   it("shows its tab after the others, and closes it", async () => {
-    vi.mocked(About.Info).mockResolvedValue({ version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" });
     render(<EditorArea />);
     act(() => openPage(ABOUT_KEY));
     expect(await screen.findByText("Version 1.3.0")).toBeInTheDocument();
