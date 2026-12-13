@@ -9,6 +9,7 @@ export interface Target {
 }
 import * as buffers from "./buffers";
 import * as diffs from "./diffs";
+import { isMarkdown } from "./markdown";
 import * as terminals from "./terminals";
 
 /** Stands in for an SSH connection when a folder on this Mac is open (id = LocalID in Go). */
@@ -118,10 +119,15 @@ interface State {
   update: { version: string; enabled: boolean; ready: string; busy: boolean };
   /** Whether edited files are saved by themselves; the same in every window and workspace. */
   autoSave: boolean;
+  /** Whether markdown files show their preview rather than their text; the same in every window. */
+  markdownPreview: boolean;
 }
 
 /** Where the auto-save setting is kept: "1" when it is on. */
 export const AUTO_SAVE_KEY = "matrix.autoSave";
+
+/** Where the choice between a markdown file's text and its preview is kept: "1" for the preview. */
+export const MARKDOWN_PREVIEW_KEY = "matrix.markdownPreview";
 
 export const useApp = create<State>(() => ({
   conn: null,
@@ -146,6 +152,7 @@ export const useApp = create<State>(() => ({
   recentVersion: 0,
   update: { version: "", enabled: false, ready: "", busy: false },
   autoSave: localStorage.getItem(AUTO_SAVE_KEY) === "1",
+  markdownPreview: localStorage.getItem(MARKDOWN_PREVIEW_KEY) === "1",
 }));
 
 const set = useApp.setState;
@@ -605,9 +612,27 @@ function applyAutoSave(on: boolean) {
   }
 }
 
-// Other windows share the setting: follow it when one of them changes it.
+/** Shows markdown files as their preview, or as text, in every window. */
+export function setMarkdownPreview(on: boolean) {
+  localStorage.setItem(MARKDOWN_PREVIEW_KEY, on ? "1" : "0");
+  set({ markdownPreview: on });
+}
+
+/** Whether the tab in front is a markdown file, which can show its preview. */
+export function canPreview(s: Pick<State, "files" | "active"> = get()) {
+  const file = s.files.find((f) => f.path === s.active);
+  return !!file && isEditable(file) && isMarkdown(file.path);
+}
+
+/** ⇧⌘V: switches between a markdown file's text and its preview. */
+export function toggleMarkdownPreview() {
+  if (canPreview()) setMarkdownPreview(!get().markdownPreview);
+}
+
+// Other windows share the settings: follow them when one of them changes them.
 window.addEventListener("storage", (e) => {
   if (e.key === AUTO_SAVE_KEY) applyAutoSave(e.newValue === "1");
+  else if (e.key === MARKDOWN_PREVIEW_KEY) set({ markdownPreview: e.newValue === "1" });
 });
 
 export async function saveFile(path = get().active ?? "", force = false): Promise<boolean> {

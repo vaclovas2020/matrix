@@ -102,3 +102,120 @@
 .checkerboard {
   background: repeating-conic-gradient(var(--c-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
 }
+
+/* Markdown previews, much as GitHub shows them. */
+.markdown {
+  line-height: 1.6;
+  font-size: 14px;
+  overflow-wrap: break-word;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown :is(p, ul, ol, blockquote, pre, table, hr, details) {
+  margin: 0 0 1em;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.6em;
+  font-weight: 600;
+  line-height: 1.25;
+  scroll-margin-top: 1em;
+}
+.markdown h1 {
+  font-size: 2em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--c-line);
+}
+.markdown h2 {
+  font-size: 1.5em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--c-line);
+}
+.markdown h3 {
+  font-size: 1.25em;
+}
+.markdown h6 {
+  color: var(--c-fg-muted);
+}
+.markdown a {
+  color: var(--c-accent);
+  cursor: pointer;
+}
+.markdown a:hover {
+  text-decoration: underline;
+}
+.markdown :is(ul, ol) {
+  padding-left: 2em;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li + li {
+  margin-top: 0.25em;
+}
+.markdown li > :is(ul, ol) {
+  margin: 0.25em 0 0;
+}
+.markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.markdown input[type="checkbox"] {
+  margin-right: 0.4em;
+  vertical-align: middle;
+}
+.markdown blockquote {
+  padding: 0 1em;
+  color: var(--c-fg-muted);
+  border-left: 0.25em solid var(--c-line);
+}
+.markdown :is(code, pre) {
+  font-family: "SF Mono", Menlo, Monaco, monospace;
+  font-size: 0.85em;
+}
+.markdown code {
+  padding: 0.2em 0.4em;
+  border-radius: 4px;
+  background: var(--c-panel-2);
+}
+.markdown pre {
+  padding: 1em;
+  overflow: auto;
+  line-height: 1.45;
+  border-radius: 6px;
+  background: var(--c-panel-2);
+}
+.markdown pre code {
+  padding: 0;
+  font-size: 1em;
+  background: none;
+}
+.markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.markdown :is(th, td) {
+  padding: 6px 13px;
+  border: 1px solid var(--c-line);
+}
+.markdown th {
+  font-weight: 600;
+}
+.markdown tr:nth-child(2n) {
+  background: var(--c-panel);
+}
+.markdown hr {
+  height: 0.25em;
+  border: 0;
+  background: var(--c-line);
+}
+.markdown img {
+  display: inline;
+  max-width: 100%;
+}

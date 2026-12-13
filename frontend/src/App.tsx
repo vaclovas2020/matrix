@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
-import { closeActiveTab, defaultTermKind, newTerminal, openLocal, saveFile, toggleSidebar, toggleTerminal, useApp } from "./store";
+import { canPreview, closeActiveTab, defaultTermKind, newTerminal, openLocal, saveFile, toggleMarkdownPreview, toggleSidebar, toggleTerminal, useApp } from "./store";
 import { ActivityBar } from "./components/ActivityBar";
 import { Sidebar } from "./components/Sidebar";
 import { EditorArea } from "./components/EditorArea";
@@ -50,6 +50,9 @@ export default function App() {
       } else if (cmd && !e.shiftKey && e.key === "w") {
         handled();
         closeActiveTab();
+      } else if (cmd && e.shiftKey && e.code === "KeyV" && canPreview()) {
+        handled();
+        toggleMarkdownPreview();
       } else if (cmd && !e.shiftKey && e.key === "b") {
         handled();
         toggleSidebar();

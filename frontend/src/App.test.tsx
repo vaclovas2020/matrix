@@ -54,6 +54,18 @@ describe("shortcuts", () => {
     expect(state().files).toEqual([]);
   });
 
+  it("⇧⌘V switches a markdown file between its text and its preview", async () => {
+    render(<App />);
+    // Not for other files: the editor gets the key.
+    expect(await press({ code: "KeyV", key: "v", metaKey: true, shiftKey: true })).toBe(true);
+    expect(state().markdownPreview).toBe(false);
+    act(() => useApp.setState({ files: [openFileTab("/repo/README.md")], active: "/repo/README.md" }));
+    expect(await press({ code: "KeyV", key: "v", metaKey: true, shiftKey: true })).toBe(false);
+    expect(state().markdownPreview).toBe(true);
+    await press({ code: "KeyV", key: "v", metaKey: true, shiftKey: true });
+    expect(state().markdownPreview).toBe(false);
+  });
+
   it("⌘B hides and shows the sidebar", async () => {
     render(<App />);
     const before = state().sidebarOpen;
