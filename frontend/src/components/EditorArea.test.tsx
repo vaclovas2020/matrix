@@ -94,6 +94,17 @@ describe("tabs", () => {
     expect(kind("src/app.ts — Changes: staged ↔ working tree")).toHaveAttribute("data-icon", "fileCode");
   });
 
+  it("gives the app's pages an info icon, and a blank tab a page", async () => {
+    render(<EditorArea />);
+    act(() => openPage(ABOUT_KEY));
+    act(() => openPage(CHANGELOG_KEY));
+    await userEvent.click(screen.getByRole("button", { name: "New tab" }));
+    const icon = (title: string) => screen.getByText(title).closest("div")!.querySelector("[data-icon]");
+    expect(icon("About Matrix")).toHaveAttribute("data-icon", "fileInfo");
+    expect(icon("Release Notes")).toHaveAttribute("data-icon", "fileInfo");
+    expect(icon("New Tab")).toHaveAttribute("data-icon", "file");
+  });
+
   it("shows terminals of the main area next to the files", async () => {
     useApp.setState({ terms: [termTab("t1", { place: "editor" }), termTab("t2")] });
     render(<EditorArea />);
