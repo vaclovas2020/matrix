@@ -262,11 +262,11 @@ func showTab(app *application.App, event string) {
 	window.Emit(w, event, "")
 }
 
-// appMenu builds a minimal macOS menu, with a Git menu for the workspace in front. Undo,
-// Redo and Find/Replace in the Edit menu are not the standard items, which act on the
-// webview and would miss Monaco's own undo history and find: they ask the window in
-// front, which acts on what has the focus there. Select All is left out so ⌘A reaches
-// Monaco and xterm.js.
+// appMenu builds a minimal macOS menu, with a Git menu for the workspace in front and a
+// Help menu. Undo, Redo and Find/Replace in the Edit menu are not the standard items,
+// which act on the webview and would miss Monaco's own undo history and find: they ask
+// the window in front, which acts on what has the focus there. Select All is left out so
+// ⌘A reaches Monaco and xterm.js.
 func appMenu(app *application.App, menus *menu.Service, windows *window.Service, openWindow func()) *application.Menu {
 	root := application.NewMenu()
 
@@ -339,5 +339,6 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	windows.SetMenu(show)
 
 	root.AddRole(application.WindowMenu)
+	menu.AddHelp(root, app.Browser.OpenURL)
 	return root
 }
