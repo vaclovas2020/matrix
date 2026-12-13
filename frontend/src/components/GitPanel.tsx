@@ -2,6 +2,7 @@ import { basename, dirname, joinPath, type FileStatus, type GitStatus } from "..
 import { changedFiles, commit, conflictedFiles, refreshStatus, stage, stagedFiles, unstage, useGit } from "../git";
 import { diffKey, diffSource, openDiff, openFile, useApp } from "../store";
 import { fileCode } from "./fileCodes";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { GitHistory } from "./GitHistory";
 import { Button, IconButton, SectionHeader, inputClass } from "./ui";
 
@@ -145,6 +146,7 @@ function FileRow({ file, root, staged }: { file: FileStatus; root: string; stage
         isActive ? "bg-selected" : "hover:bg-hover"
       }`}
     >
+      <FileTypeIcon name={basename(file.path)} small />
       <span className={`max-w-[70%] shrink-0 truncate ${gone ? "line-through" : ""}`}>{basename(file.path)}</span>
       <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{folder}</span>
       {!gone && !file.conflict && (

@@ -35,6 +35,9 @@ it("needs a message to commit, and ⌘↩ commits", async () => {
 it("groups files, and stages or unstages single ones", async () => {
   const user = show({ files: [change("src/a.txt", { index: "A" }), change("b.txt", { worktree: "?" })] });
   expect(screen.getByText("Staged (1)")).toBeInTheDocument();
+  // Each with the icon of its kind.
+  expect(screen.getByText("a.txt").previousElementSibling).toHaveAttribute("data-icon", "fileText");
+  expect(screen.getByText("b.txt").previousElementSibling).toHaveAttribute("data-icon", "fileText");
   expect(screen.getByText("Changes (1)")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Commit" })).toBeInTheDocument();
 

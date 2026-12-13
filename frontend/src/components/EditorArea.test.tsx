@@ -80,6 +80,17 @@ describe("tabs", () => {
     expect(screen.getByText("Select a file to edit")).toBeInTheDocument();
   });
 
+  it("shows what kind of file each tab is, also for a diff", () => {
+    useApp.setState({ files: [openFileTab(a), openFileTab("/repo/main.go")] });
+    openDiff({ root: "/repo", file: { path: "src/app.ts", origPath: "", status: "M" }, commit: null, staged: false });
+    render(<EditorArea />);
+    const kind = (title: string) => screen.getByTitle(title).querySelector("[data-icon]");
+    expect(kind(a)).toHaveAttribute("data-icon", "fileText");
+    expect(kind("/repo/main.go")).toHaveAttribute("data-icon", "fileCode");
+    expect(kind("/repo/main.go")).toHaveClass("size-3.5", "text-cyan-600");
+    expect(kind("src/app.ts — Changes: staged ↔ working tree")).toHaveAttribute("data-icon", "fileCode");
+  });
+
   it("shows terminals of the main area next to the files", async () => {
     useApp.setState({ terms: [termTab("t1", { place: "editor" }), termTab("t2")] });
     render(<EditorArea />);
