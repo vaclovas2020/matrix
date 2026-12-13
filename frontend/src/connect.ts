@@ -4,10 +4,12 @@ import {
   closeWorkspaceToOpen,
   confirmDialog,
   connectionLost,
+  dockRequest,
   isLocal,
   isOpenHere,
   loadRecent,
   openFolder,
+  openLocal,
   openLocalFolder,
   promptText,
   recentKey,
@@ -122,8 +124,14 @@ export async function connectHostFromMenu(alias: string) {
   }
 }
 
-/** Reopens the workspace that was open last, if this window should (see workspaceToRestore). */
+/**
+ * Opens what this window should start with: what the Dock menu opened it for (see
+ * dockRequest), or else the workspace that was open last, if it should (see
+ * workspaceToRestore).
+ */
 export async function restoreWorkspace() {
+  const request = dockRequest();
+  if (request) return "host" in request ? connectHostFromMenu(request.host) : openLocal();
   const last = workspaceToRestore();
   if (!last) return;
   useApp.setState({ restoring: recentKey(last) });

@@ -144,6 +144,28 @@ describe("reopening the last workspace at launch", () => {
     expect(useApp.getState()).toMatchObject({ root: null, restoring: null, toast: { text: "/gone: no such file or directory", error: true } });
   });
 
+  it("connects to the host a window was opened for from the Dock, instead of the last workspace", async () => {
+    remember({ ...target, label: "me@box", root: "/srv/app" });
+    window.history.replaceState(null, "", "/?new&host=box");
+    replies(connected);
+    await restoreWorkspace();
+    expect(SSH.Connect).toHaveBeenCalledOnce();
+    expect(SSH.Connect).toHaveBeenCalledWith(expect.objectContaining({ host: "box", user: "", port: 0 }));
+    expect(FS.ResolveDir).not.toHaveBeenCalledWith("c1", "/srv/app");
+    expect(useApp.getState()).toMatchObject({ conn: remote, restoring: null });
+  });
+
+  it("asks for a file or folder in a window opened from the Dock to pick one", async () => {
+    window.history.replaceState(null, "", "/?new&pick");
+    vi.mocked(FS.PickLocal).mockResolvedValue({ root: "/Users/me/notes", file: "" });
+    await restoreWorkspace();
+    expect(FS.PickLocal).toHaveBeenCalledOnce();
+    expect(useApp.getState()).toMatchObject({ conn: { id: "local" }, root: "/Users/me/notes" });
+    // Not again when the window reloads.
+    await restoreWorkspace();
+    expect(FS.PickLocal).toHaveBeenCalledOnce();
+  });
+
   it("does nothing in a new window", async () => {
     remember({ ...target, label: "me@box", root: "/srv/app" });
     window.history.replaceState(null, "", "/?new");

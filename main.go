@@ -112,7 +112,32 @@ func main() {
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		menus.RefreshHosts()
 	})
-	installDockMenu(openWindow, menus.Recent, func(key string) { open(menu.WindowURL(key)) })
+	installDockMenu(dockActions{
+		newWindow:   openWindow,
+		openLocal:   func() { open(menu.PickWindowURL) },
+		hosts:       menus.Hosts,
+		connectHost: func(alias string) { open(menu.HostWindowURL(alias)) },
+		recent:      menus.Recent,
+		openRecent:  func(key string) { open(menu.WindowURL(key)) },
+		clearRecent: func() {
+			// The window keeps the tabs of the workspace it has open.
+			if w := windows.LastUsed(); w != nil {
+				window.Emit(w, menu.EventClearRecent, "")
+			}
+		},
+		closeWorkspace: func() {
+			// Brought to the front, as closing a remote workspace asks first.
+			if w := windows.LastUsed(); w != nil {
+				w.Focus()
+				window.Emit(w, menu.EventCloseWorkspace, "")
+			}
+		},
+		closeWindow: func() {
+			if w := windows.LastUsed(); w != nil {
+				w.Close()
+			}
+		},
+	})
 	open("/")
 
 	if err := app.Run(); err != nil {
@@ -176,6 +201,7 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 	}
 	w := app.Window.NewWithOptions(opts)
 	windows.Add(w)
+	w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { windows.Focused(w.ID()) })
 	restore(w)
 	layout.Track(w)
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
