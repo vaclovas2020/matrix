@@ -120,8 +120,13 @@ func TestLocalResizeAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitFor(t, "17 91")
-	if err := s.Resize("missing", 80, 24); err == nil {
-		t.Error("resized a terminal that doesn't exist")
+	// A size for a terminal that isn't open is dropped without an error, which Wails
+	// would only log.
+	if err := s.Resize("missing", 80, 24); err != nil {
+		t.Errorf("resizing a terminal that isn't open: %v", err)
+	}
+	if err := s.Write("missing", "x"); err != nil {
+		t.Errorf("writing to a terminal that isn't open: %v", err)
 	}
 
 	s.Close("t1")
@@ -148,8 +153,8 @@ func TestShutdownClosesEveryTerminal(t *testing.T) {
 	if !slices.Equal(ids, []string{"a", "b"}) {
 		t.Fatalf("exits for %v, want a and b", ids)
 	}
-	if err := s.Write("a", "x"); err == nil {
-		t.Fatal("wrote to a terminal after shutdown")
+	if _, ok := s.get("a"); ok {
+		t.Fatal("a terminal is still open after shutdown")
 	}
 }
 

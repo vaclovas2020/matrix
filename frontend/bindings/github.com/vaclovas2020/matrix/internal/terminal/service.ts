@@ -30,14 +30,17 @@ export function Open(opts: $models.OpenOptions): $CancellablePromise<void> {
 }
 
 /**
- * Resize changes the terminal size.
+ * Resize changes the terminal size. Like input, a size for a terminal that isn't open is
+ * dropped: a new tab is laid out while its shell starts, which it then starts at its size.
  */
 export function Resize(id: string, cols: number, rows: number): $CancellablePromise<void> {
     return $Call.ByID(2344401075, id, cols, rows);
 }
 
 /**
- * Write sends user input to the terminal.
+ * Write sends user input to the terminal. Input for a terminal that isn't open, as it is
+ * still starting or has ended, is dropped: the frontend sends it regardless, and an error
+ * would only be logged.
  */
 export function Write(id: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(1555039342, id, data);

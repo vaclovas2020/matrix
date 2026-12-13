@@ -73,8 +73,8 @@ func TestWindowClosedClosesItsTerminals(t *testing.T) {
 	if ev := r.exit(t); ev.ID != "a" {
 		t.Fatalf("exit for %q, want a", ev.ID)
 	}
-	if err := s.Write("a", "x"); err == nil {
-		t.Error("the closed window's terminal still takes input")
+	if _, ok := s.get("a"); ok {
+		t.Error("the closed window's terminal is still open")
 	}
 	if err := s.Write("b", "echo still-here\r"); err != nil {
 		t.Fatalf("another window's terminal was closed: %v", err)

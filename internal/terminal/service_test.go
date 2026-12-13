@@ -54,8 +54,11 @@ func TestLocalTerminalEchoAndExit(t *testing.T) {
 			t.Fatalf("output missing %q:\n%s", want, got)
 		}
 	}
-	if err := s.Write("t1", "x"); err == nil {
-		t.Fatal("write to closed terminal should fail")
+	if _, ok := s.get("t1"); ok {
+		t.Fatal("the terminal is still open after it exited")
+	}
+	if err := s.Write("t1", "x"); err != nil {
+		t.Fatalf("writing to a terminal that ended: %v", err)
 	}
 }
 

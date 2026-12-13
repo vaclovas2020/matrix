@@ -177,24 +177,27 @@ func (s *Service) open(owner window.Target, opts OpenOptions) error {
 	return nil
 }
 
-// Write sends user input to the terminal.
+// Write sends user input to the terminal. Input for a terminal that isn't open, as it is
+// still starting or has ended, is dropped: the frontend sends it regardless, and an error
+// would only be logged.
 func (s *Service) Write(id, data string) error {
-	t, err := s.get(id)
-	if err != nil {
-		return err
+	t, ok := s.get(id)
+	if !ok {
+		return nil
 	}
-	_, err = t.Write([]byte(data))
+	_, err := t.Write([]byte(data))
 	return err
 }
 
-// Resize changes the terminal size.
+// Resize changes the terminal size. Like input, a size for a terminal that isn't open is
+// dropped: a new tab is laid out while its shell starts, which it then starts at its size.
 func (s *Service) Resize(id string, cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return nil
 	}
-	t, err := s.get(id)
-	if err != nil {
-		return err
+	t, ok := s.get(id)
+	if !ok {
+		return nil
 	}
 	return t.Resize(cols, rows)
 }
@@ -228,14 +231,12 @@ func (s *Service) WindowClosed(windowID uint) {
 	}
 }
 
-func (s *Service) get(id string) (session, error) {
+// get returns the terminal id, if it is open.
+func (s *Service) get(id string) (session, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.terms[id]
-	if !ok {
-		return nil, fmt.Errorf("terminal %s is closed", id)
-	}
-	return t, nil
+	return t, ok
 }
 
 // commandLine is what's typed into the shell to run command and then end the shell with the
