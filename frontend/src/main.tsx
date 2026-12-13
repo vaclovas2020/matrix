@@ -7,6 +7,7 @@ import "./closing"; // asks before a window with unsaved files closes
 import "./about"; // Matrix › About Matrix
 import { greetNewVersion } from "./changelog"; // also Matrix › Release Notes…
 import "./menu"; // File › Recent Workspaces and Close Workspace
+import "./edit"; // Edit › Undo, Redo and Find/Replace
 import "./title"; // names the window after its workspace, for the Dock and Window menu
 import { loadUpdateStatus } from "./updates";
 import { useApp } from "./store";

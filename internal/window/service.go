@@ -33,6 +33,12 @@ type Service struct {
 	unsaved map[uint]bool     // windows that have unsaved files
 	allowed map[uint]bool     // windows the user let close anyway
 	used    uint              // the window that came to the front last
+	edit    map[uint]EditState
+	// editMu serializes showing the edit state in the menu, which the main thread does.
+	// The main thread never waits for it.
+	editMu    sync.Mutex
+	editShown *EditState // what the menu shows, nil before it shows anything
+	onEdit    func(EditState)
 	// quitting is set while the app asks its windows whether it may quit.
 	quitting bool
 	quit     func()
@@ -45,7 +51,9 @@ func NewService() *Service {
 		windows: map[uint]Closable{},
 		unsaved: map[uint]bool{},
 		allowed: map[uint]bool{},
+		edit:    map[uint]EditState{},
 		quit:    func() {},
+		onEdit:  func(EditState) {},
 		emit:    Emit,
 	}
 }
@@ -64,15 +72,60 @@ func (s *Service) Add(w Closable) {
 	s.mu.Unlock()
 }
 
-// Focused records that the window with this ID came to the front.
+// EditState is which items of the Edit menu a window can carry out now.
+type EditState struct {
+	Undo bool `json:"undo"`
+	Redo bool `json:"redo"`
+	Find bool `json:"find"`
+}
+
+// SetEditMenu sets how the Edit menu shows the edit state of the window in front.
+//
+//wails:ignore
+func (s *Service) SetEditMenu(show func(EditState)) { s.onEdit = show }
+
+// Focused records that the window with this ID came to the front, and shows its edit
+// state in the menu.
 //
 //wails:ignore
 func (s *Service) Focused(id uint) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, open := s.windows[id]; open {
 		s.used = id
 	}
+	s.mu.Unlock()
+	s.showEdit()
+}
+
+// SetEditState records what the calling window can undo, redo and find now.
+func (s *Service) SetEditState(ctx context.Context, state EditState) {
+	s.setEditState(ID(From(ctx)), state)
+}
+
+func (s *Service) setEditState(id uint, state EditState) {
+	s.mu.Lock()
+	_, open := s.windows[id]
+	if open {
+		s.edit[id] = state
+	}
+	s.mu.Unlock()
+	if open {
+		s.showEdit()
+	}
+}
+
+// showEdit shows the edit state of the window in front in the menu, if it changed.
+func (s *Service) showEdit() {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	s.mu.Lock()
+	state := s.edit[s.used]
+	s.mu.Unlock()
+	if s.editShown != nil && *s.editShown == state {
+		return
+	}
+	s.editShown = &state
+	s.onEdit(state)
 }
 
 // LastUsed returns the open window that came to the front last, or else the one opened
@@ -142,6 +195,7 @@ func (s *Service) Closing(id uint) (keepOpen bool) {
 	delete(s.windows, id)
 	delete(s.unsaved, id)
 	delete(s.allowed, id)
+	delete(s.edit, id)
 	return false
 }
 

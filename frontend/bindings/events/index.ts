@@ -39,6 +39,11 @@ export const MenuCloseWorkspace = "menu:close-workspace";
 export const MenuConnectHost = "menu:connect-host";
 
 /**
+ * Name of the custom event "menu:find".
+ */
+export const MenuFind = "menu:find";
+
+/**
  * Name of the custom event "menu:open-local".
  */
 export const MenuOpenLocal = "menu:open-local";
@@ -49,9 +54,19 @@ export const MenuOpenLocal = "menu:open-local";
 export const MenuOpenRecent = "menu:open-recent";
 
 /**
+ * Name of the custom event "menu:redo".
+ */
+export const MenuRedo = "menu:redo";
+
+/**
  * Name of the custom event "menu:release-notes".
  */
 export const MenuReleaseNotes = "menu:release-notes";
+
+/**
+ * Name of the custom event "menu:undo".
+ */
+export const MenuUndo = "menu:undo";
 
 /**
  * Name of the custom event "ssh:disconnected".
