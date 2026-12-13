@@ -97,3 +97,8 @@
 .file-drop-target-active {
   @apply bg-accent/25 outline outline-1 -outline-offset-1 outline-accent;
 }
+
+/* Behind images, so transparent parts show as such. */
+.checkerboard {
+  background: repeating-conic-gradient(var(--c-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}

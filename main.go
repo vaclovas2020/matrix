@@ -56,6 +56,7 @@ func main() {
 	terms := terminal.NewService(reg)
 	windows := window.NewService()
 	updates := update.NewService(version)
+	files := remotefs.NewService(reg)
 	menus := menu.NewService(func() []string {
 		var aliases []string
 		for _, h := range ssh.ListHosts() {
@@ -69,7 +70,7 @@ func main() {
 		Description: "Code editor for local files and remote machines over SSH",
 		Services: []application.Service{
 			application.NewService(ssh),
-			application.NewService(remotefs.NewService(reg)),
+			application.NewService(files),
 			application.NewService(git.NewService(reg)),
 			application.NewService(terms),
 			application.NewService(updates),
@@ -81,6 +82,8 @@ func main() {
 		ShouldQuit: windows.ShouldQuit,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
+			// Images shown in tabs.
+			Middleware: remotefs.ImageMiddleware(files),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,

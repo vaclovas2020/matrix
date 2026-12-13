@@ -28,6 +28,7 @@ export const content = (text: string, over: Partial<FileContent> = {}): FileCont
   size: text.length,
   binary: false,
   tooLarge: false,
+  image: false,
   ...over,
 });
 

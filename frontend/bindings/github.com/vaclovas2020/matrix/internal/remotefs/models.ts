@@ -50,6 +50,12 @@ export interface FileContent {
     "size": number;
     "binary": boolean;
     "tooLarge": boolean;
+
+    /**
+     * Image is set, and the content left out, for an image the app shows: pages load it
+     * from ImagePath.
+     */
+    "image": boolean;
 }
 
 /**

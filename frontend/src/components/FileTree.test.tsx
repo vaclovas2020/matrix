@@ -5,7 +5,7 @@ import { Clipboard } from "@wailsio/runtime";
 import { FS, Git, type Entry } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
-import { change, entry, gitStatus, openFileTab, remote } from "../test/fixtures";
+import { change, content, entry, gitStatus, openFileTab, remote } from "../test/fixtures";
 import { emit } from "../test/wails-runtime";
 import { Dialogs } from "./Chrome";
 import { FileTree, TREE_REFRESH_MS } from "./FileTree";
@@ -267,7 +267,7 @@ describe("files dropped from Finder", () => {
 
   it("asks before replacing what is there", async () => {
     vi.mocked(FS.Import).mockResolvedValue(1);
-    vi.mocked(FS.ReadFile).mockResolvedValue({ path: "", content: "", mtime: 2, size: 0, binary: false, tooLarge: false });
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("", { mtime: 2 }));
     useApp.setState({ files: [openFileTab("/repo/a.txt")] });
     const user = await show();
 

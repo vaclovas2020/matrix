@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FS, SSH, type ConnectResult } from "./api";
 import { connect, connectHostFromMenu, openRecentFromMenu, restoreWorkspace } from "./connect";
 import { useApp, type Dialog } from "./store";
-import { openFileTab, remote, target } from "./test/fixtures";
+import { content, openFileTab, remote, target } from "./test/fixtures";
 import { emit } from "./test/wails-runtime";
 
 vi.mock("./buffers");
@@ -130,7 +130,7 @@ describe("reopening the last workspace at launch", () => {
       JSON.stringify({ "recent:me@box:/srv/app": { files: ["/srv/app/a.go"], active: "/srv/app/a.go", sidebarView: "git", sidebarOpen: false } }),
     );
     replies(connected);
-    vi.mocked(FS.ReadFile).mockResolvedValue({ path: "", content: "package a", mtime: 1, size: 9, binary: false, tooLarge: false });
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("package a"));
     await restoreWorkspace();
     expect(FS.ReadFile).toHaveBeenCalledWith("c1", "/srv/app/a.go");
     expect(useApp.getState()).toMatchObject({ active: "/srv/app/a.go", sidebarView: "git", sidebarOpen: false, restoring: null });
