@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { basename, dirname, errMsg, isInside, joinPath, uid } from "./api";
+import { basename, dirname, errMsg, formatSize, imageURL, isInside, joinPath, uid } from "./api";
 
 describe("paths", () => {
   it.each([
@@ -40,3 +40,13 @@ describe("errMsg", () => {
 it("uid doesn't repeat", () => {
   expect(new Set(Array.from({ length: 1000 }, uid)).size).toBe(1000);
 });
+
+it("gives an image file a URL that changes with the file", () => {
+  expect(imageURL("c1", "/repo/a b.png", 7)).toBe("/_matrix/image?conn=c1&path=%2Frepo%2Fa+b.png&v=7");
+});
+
+it.each([
+  [512, "512 B"],
+  [1536, "1.5 KB"],
+  [3355443, "3.2 MB"],
+])("formatSize(%i) is %s", (bytes, want) => expect(formatSize(bytes)).toBe(want));

@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
-import { ABOUT_KEY, closeAbout, closeDiff, closeFile, closeTerminal, isClaudeTab, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
+import { ABOUT_KEY, closeAbout, closeDiff, closeFile, closeTerminal, isClaudeTab, isEditable, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { AboutView } from "./AboutView";
 import { DiffView, diffTitle } from "./DiffView";
+import { ImageView } from "./ImageView";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
 import { Icon } from "./ui";
 
@@ -63,7 +64,8 @@ export function EditorArea() {
         </div>
       ) : null}
       <div className="relative min-h-0 flex-1">
-        <CodeEditor path={activeFile && !activeFile.notice ? activeFile.path : null} />
+        <CodeEditor path={activeFile && isEditable(activeFile) ? activeFile.path : null} />
+        {activeFile?.image && <ImageView file={activeFile} />}
         {activeFile?.notice && (
           <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
         )}

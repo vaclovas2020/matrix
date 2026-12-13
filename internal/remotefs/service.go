@@ -40,6 +40,9 @@ type FileContent struct {
 	Size     int64  `json:"size"`
 	Binary   bool   `json:"binary"`
 	TooLarge bool   `json:"tooLarge"`
+	// Image is set, and the content left out, for an image the app shows: pages load it
+	// from ImagePath.
+	Image bool `json:"image"`
 }
 
 // WriteResult is the result of WriteFile. Conflict is set (and nothing written)
@@ -256,6 +259,10 @@ func readFile(c backend, p string) (FileContent, error) {
 		return FileContent{}, fmt.Errorf("%s is not a regular file", p)
 	}
 	res := FileContent{Path: p, Mtime: st.ModTime().Unix(), Size: st.Size()}
+	if imageType(p) != "" {
+		res.Image = true
+		return res, nil
+	}
 	if st.Size() > MaxEditableSize {
 		res.TooLarge = true
 		return res, nil

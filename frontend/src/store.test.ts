@@ -37,6 +37,16 @@ describe("opening files", () => {
     expect(state().active).toBe("/repo/a.txt");
   });
 
+  it("shows an image rather than editing it", async () => {
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("", { mtime: 5, size: 2048, image: true }));
+    await store.openFile("/repo/logo.png");
+    expect(state().files).toEqual([{ path: "/repo/logo.png", name: "logo.png", mtime: 5, dirty: false, image: { size: 2048 } }]);
+    expect(buffers.create).not.toHaveBeenCalled();
+    expect(store.isEditable(state().files[0])).toBe(false);
+    expect(await store.saveFile("/repo/logo.png")).toBe(false);
+    expect(FS.WriteFile).not.toHaveBeenCalled();
+  });
+
   it("only switches to a file that is already open", async () => {
     useApp.setState({ files: [openFileTab("/repo/a.txt"), openFileTab("/repo/b.txt")], active: "/repo/b.txt" });
     await store.openFile("/repo/a.txt");
@@ -289,6 +299,18 @@ describe("renaming and deleting", () => {
 });
 
 describe("syncOpenFiles", () => {
+  it("shows an image again when it changed", async () => {
+    useApp.setState({ files: [openFileTab("/repo/a.png", { image: { size: 1 } }), openFileTab("/repo/b.png", { image: { size: 1 } })] });
+    vi.mocked(FS.ReadFile).mockImplementation((async (_id: string, path: string) =>
+      content("", { image: true, mtime: path === "/repo/a.png" ? 2 : 1, size: 9 })) as unknown as typeof FS.ReadFile);
+    await store.syncOpenFiles("/repo");
+    expect(state().files.map((f) => [f.name, f.mtime, f.image?.size])).toEqual([
+      ["a.png", 2, 9],
+      ["b.png", 1, 1],
+    ]);
+    expect(buffers.replaceContent).not.toHaveBeenCalled();
+  });
+
   it("reloads changed files, closes deleted ones and keeps unsaved edits", async () => {
     useApp.setState({
       files: [openFileTab("/repo/changed"), openFileTab("/repo/gone"), openFileTab("/repo/edited", { dirty: true })],

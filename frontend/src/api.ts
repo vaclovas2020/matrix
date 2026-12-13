@@ -46,6 +46,18 @@ export function joinPath(dir: string, name: string): string {
   return dir.endsWith("/") ? dir + name : `${dir}/${name}`;
 }
 
+/** Where the page loads an image file from (see remotefs.ImagePath). mtime makes a changed file load again. */
+export function imageURL(connId: string, path: string, mtime: number): string {
+  return `/_matrix/image?${new URLSearchParams({ conn: connId, path, v: String(mtime) })}`;
+}
+
+/** e.g. "512 B", "1.5 KB", "3.2 MB". */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }

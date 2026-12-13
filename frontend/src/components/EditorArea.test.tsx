@@ -103,6 +103,15 @@ it.each([
   expect(screen.getByText(text)).toBeInTheDocument();
 });
 
+describe("images", () => {
+  it("shows an image in place of the editor", () => {
+    useApp.setState({ files: [openFileTab("/repo/logo.png", { image: { size: 10 } }), openFileTab(a)], active: "/repo/logo.png" });
+    render(<EditorArea />);
+    expect(screen.getByRole("img", { name: "logo.png" })).toBeInTheDocument();
+    expect(editor().getModel()).toBeNull();
+  });
+});
+
 describe("About Matrix", () => {
   it("shows its tab after the others, and closes it", async () => {
     vi.mocked(About.Info).mockResolvedValue({ version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" });

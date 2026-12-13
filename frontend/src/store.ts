@@ -25,7 +25,12 @@ export interface OpenFile {
   dirty: boolean;
   /** Set when the file can't be edited (binary / too large). */
   notice?: string;
+  /** Set for an image, which is shown rather than edited. */
+  image?: { size: number };
 }
+
+/** Whether a tab is a text editor: not an image, nor a file that can't be edited. */
+export const isEditable = (f: OpenFile) => !f.notice && !f.image;
 
 export interface TermTab {
   id: string;
@@ -527,8 +532,9 @@ export async function openFile(path: string) {
   }
 }
 
-/** A tab for a file just read: an editor, or a notice when the file can't be edited. */
+/** A tab for a file just read: an editor, an image, or a notice when the file can't be edited. */
 function tabFor(path: string, fc: FileContent): OpenFile {
+  if (fc.image) return { path, name: basename(path), mtime: fc.mtime, dirty: false, image: { size: fc.size } };
   let notice: string | undefined;
   if (fc.tooLarge) notice = `This file is too large to edit (${(fc.size / 1048576).toFixed(1)} MB).`;
   else if (fc.binary) notice = "This file is binary or uses an unsupported text encoding.";
@@ -607,7 +613,7 @@ window.addEventListener("storage", (e) => {
 export async function saveFile(path = get().active ?? "", force = false): Promise<boolean> {
   const { conn, files } = get();
   const file = files.find((f) => f.path === path);
-  if (!file || file.notice) return false;
+  if (!file || !isEditable(file)) return false;
   if (!conn) {
     toast("Not connected — reconnect to save.", true);
     return false;
@@ -645,7 +651,7 @@ export async function reloadFile(path: string) {
   if (!conn) return;
   try {
     const fc = await FS.ReadFile(conn.id, path);
-    if (fc.binary || fc.tooLarge) throw new Error("file is no longer editable text");
+    if (fc.binary || fc.tooLarge || fc.image) throw new Error("file is no longer editable text");
     buffers.replaceContent(path, fc.content);
     set((s) => ({ files: s.files.map((f) => (f.path === path ? { ...f, mtime: fc.mtime, dirty: false } : f)) }));
   } catch (e) {
@@ -669,7 +675,13 @@ export async function syncOpenFiles(dir: string) {
       const now = get().files.find((f) => f.path === path);
       if (!fc || get().conn?.id !== conn.id || !now || now.dirty) return;
       if (fc === "gone") return fileDeleted(path);
-      const editable = !fc.binary && !fc.tooLarge;
+      if (file.image) {
+        // Shown again from the file, if it changed.
+        if (fc.image && fc.mtime !== now.mtime)
+          set((s) => ({ files: s.files.map((f) => (f.path === path ? { ...f, mtime: fc.mtime, image: { size: fc.size } } : f)) }));
+        return;
+      }
+      const editable = !fc.binary && !fc.tooLarge && !fc.image;
       if (editable === !!file.notice) return fileDeleted(path); // can't be shown the same way any more
       // Times are in whole seconds, so also compare the text.
       if (editable && (fc.mtime !== now.mtime || !sameText(buffers.snapshot(path).content, fc.content))) {
