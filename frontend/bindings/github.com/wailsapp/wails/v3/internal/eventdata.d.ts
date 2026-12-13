@@ -15,6 +15,7 @@ import type * as terminal$0 from "../../../../vaclovas2020/matrix/internal/termi
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "menu:about": string;
             "menu:check-updates": string;
             "menu:clear-recent": string;
             "menu:close-workspace": string;

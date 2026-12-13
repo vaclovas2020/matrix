@@ -8,6 +8,7 @@ vi.mock("@wailsio/runtime", async () => (await import("./wails-runtime")).runtim
 
 // Without a factory every bound Go method becomes a vi.fn(). Tests set the answers with
 // vi.mocked(FS.ReadFile).mockResolvedValue(…).
+vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/about");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/git");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/menu");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/remotefs");
