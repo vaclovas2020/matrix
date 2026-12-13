@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -50,6 +51,9 @@ type ConnectRequest struct {
 	Password   string `json:"password"`
 	KeyPath    string `json:"keyPath"`
 	Passphrase string `json:"passphrase"`
+	// RememberPassphrase hands the keys Passphrase unlocks to ssh-agent once the connection
+	// is made, so they aren't asked for again while the agent runs: until logout on macOS.
+	RememberPassphrase bool `json:"rememberPassphrase"`
 }
 
 // ConnectionInfo describes an established connection.
@@ -251,12 +255,12 @@ func (s *Service) connect(owner window.Target, req ConnectRequest) ConnectResult
 		return ConnectResult{Error: err.Error()}
 	}
 
-	auth, needPassphrase, closeAgent := buildAuth(r, req)
-	defer closeAgent()
+	auth := buildAuth(r, req)
+	defer auth.close()
 
 	cfg := &ssh.ClientConfig{
 		User:            r.user,
-		Auth:            auth,
+		Auth:            auth.methods,
 		HostKeyCallback: s.hostKeyCallback(owner),
 		Timeout:         15 * time.Second,
 	}
@@ -269,8 +273,8 @@ func (s *Service) connect(owner window.Target, req ConnectRequest) ConnectResult
 		}
 		msg := err.Error()
 		if strings.Contains(msg, "unable to authenticate") {
-			if needPassphrase != "" && req.Passphrase == "" {
-				return ConnectResult{NeedPassphrase: needPassphrase}
+			if auth.needPassphrase != "" && req.Passphrase == "" {
+				return ConnectResult{NeedPassphrase: auth.needPassphrase}
 			}
 			if req.Password == "" {
 				return ConnectResult{NeedPassword: true}
@@ -281,6 +285,9 @@ func (s *Service) connect(owner window.Target, req ConnectRequest) ConnectResult
 	}
 	_ = conn.SetDeadline(time.Time{})
 	client := ssh.NewClient(sc, chans, reqs)
+	if req.RememberPassphrase {
+		rememberKeys(auth.unlocked)
+	}
 
 	sftpClient, err := sftp.NewClient(client, sftp.UseConcurrentWrites(true))
 	if err != nil {
@@ -371,24 +378,34 @@ func (s *Service) dialJump(spec string, owner window.Target) (*ssh.Client, error
 		port, _ = strconv.Atoi(p)
 	}
 	r := resolve(first, u, port)
-	auth, _, closeAgent := buildAuth(r, ConnectRequest{})
-	defer closeAgent()
+	auth := buildAuth(r, ConnectRequest{})
+	defer auth.close()
 	return ssh.Dial("tcp", net.JoinHostPort(r.hostName, strconv.Itoa(r.port)), &ssh.ClientConfig{
 		User:            r.user,
-		Auth:            auth,
+		Auth:            auth.methods,
 		HostKeyCallback: s.hostKeyCallback(owner),
 		Timeout:         15 * time.Second,
 	})
 }
 
+// authSetup is how a connection authenticates.
+type authSetup struct {
+	methods []ssh.AuthMethod
+	// needPassphrase is the path of an encrypted key that couldn't be unlocked, if any.
+	needPassphrase string
+	// unlocked are the keys the request's passphrase unlocked, for ssh-agent.
+	unlocked []agent.AddedKey
+	// close ends the connection to ssh-agent.
+	close func()
+}
+
 // buildAuth assembles auth methods: agent + key files, then password/keyboard-interactive.
-// It returns the path of an encrypted key it could not unlock (if any).
-func buildAuth(r resolved, req ConnectRequest) ([]ssh.AuthMethod, string, func()) {
+func buildAuth(r resolved, req ConnectRequest) authSetup {
 	var signers []ssh.Signer
-	closeFn := func() {}
+	auth := authSetup{close: func() {}}
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
 		if ac, err := net.Dial("unix", sock); err == nil {
-			closeFn = func() { ac.Close() }
+			auth.close = func() { ac.Close() }
 			if ss, err := agent.NewClient(ac).Signers(); err == nil {
 				signers = append(signers, ss...)
 			}
@@ -399,7 +416,6 @@ func buildAuth(r resolved, req ConnectRequest) ([]ssh.AuthMethod, string, func()
 	if req.KeyPath != "" {
 		files = append([]string{expandHome(req.KeyPath)}, files...)
 	}
-	needPassphrase := ""
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -408,15 +424,16 @@ func buildAuth(r resolved, req ConnectRequest) ([]ssh.AuthMethod, string, func()
 		signer, err := ssh.ParsePrivateKey(data)
 		var missing *ssh.PassphraseMissingError
 		if errors.As(err, &missing) {
-			if req.Passphrase != "" {
-				signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(req.Passphrase))
-			}
+			var key any
+			signer, key, err = unlockKey(data, req.Passphrase)
 			if err != nil {
-				if needPassphrase == "" {
-					needPassphrase = f
+				if auth.needPassphrase == "" {
+					auth.needPassphrase = f
 				}
 				continue
 			}
+			// ssh-add names a key by its file too.
+			auth.unlocked = append(auth.unlocked, agent.AddedKey{PrivateKey: key, Comment: f})
 		} else if err != nil {
 			continue
 		}
@@ -440,7 +457,51 @@ func buildAuth(r resolved, req ConnectRequest) ([]ssh.AuthMethod, string, func()
 			}),
 		)
 	}
-	return methods, needPassphrase, closeFn
+	auth.methods = methods
+	return auth
+}
+
+// unlockKey decrypts an encrypted key with passphrase. It returns the key's signer, and the
+// private key itself for ssh-agent.
+func unlockKey(data []byte, passphrase string) (ssh.Signer, any, error) {
+	if passphrase == "" {
+		return nil, nil, errors.New("no passphrase")
+	}
+	key, err := ssh.ParseRawPrivateKeyWithPassphrase(data, []byte(passphrase))
+	if err != nil {
+		return nil, nil, err
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return signer, key, nil
+}
+
+// rememberKeys hands keys to ssh-agent, as ssh-add does, until the agent stops: on macOS,
+// until logout. A failure is only logged: the connection is made all the same, and the
+// passphrase is asked for again next time.
+func rememberKeys(keys []agent.AddedKey) {
+	if len(keys) == 0 {
+		return
+	}
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		log.Print("ssh-agent: SSH_AUTH_SOCK isn't set, so the passphrase isn't remembered")
+		return
+	}
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		log.Printf("ssh-agent: %v", err)
+		return
+	}
+	defer c.Close()
+	ag := agent.NewClient(c)
+	for _, k := range keys {
+		if err := ag.Add(k); err != nil {
+			log.Printf("ssh-agent: adding %s: %v", k.Comment, err)
+		}
+	}
 }
 
 func knownHostsPath() string { return filepath.Join(homeDir(), ".ssh", "known_hosts") }

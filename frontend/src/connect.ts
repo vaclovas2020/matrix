@@ -12,6 +12,7 @@ import {
   openLocal,
   openLocalFolder,
   promptText,
+  promptWithOption,
   recentKey,
   setConnection,
   toast,
@@ -26,7 +27,7 @@ import {
  * Returns null if the user cancelled or the connection failed (an error toast is shown).
  */
 export async function connect(target: Target): Promise<ConnectionInfo | null> {
-  const req = { host: target.host, user: target.user, port: target.port, password: "", keyPath: "", passphrase: "" };
+  const req = { host: target.host, user: target.user, port: target.port, password: "", keyPath: "", passphrase: "", rememberPassphrase: false };
   const who = `${target.user ? target.user + "@" : ""}${target.host}`;
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -41,12 +42,15 @@ export async function connect(target: Target): Promise<ConnectionInfo | null> {
         return res.connection;
       }
       if (res.needPassphrase) {
-        const p = await promptText(`Passphrase for ${basename(res.needPassphrase)}`, "", {
-          label: res.needPassphrase,
-          secret: true,
-        });
+        const p = await promptWithOption(
+          `Passphrase for ${basename(res.needPassphrase)}`,
+          // In ssh-agent, the key is used without asking until the Mac restarts.
+          { label: "Remember passphrase with ssh-agent", checked: true },
+          { label: res.needPassphrase, secret: true },
+        );
         if (p === null) return null;
-        req.passphrase = p;
+        req.passphrase = p.value;
+        req.rememberPassphrase = p.checked;
         continue;
       }
       if (res.needPassword) {

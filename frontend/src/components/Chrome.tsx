@@ -86,13 +86,17 @@ export function StatusBar() {
 export function Dialogs() {
   const dialog = useApp((s) => s.dialog);
   const [value, setValue] = useState("");
+  const [checked, setChecked] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // A new prompt starts with its initial text, set during render so the first frame shows it.
   const [shown, setShown] = useState(dialog);
   if (dialog !== shown) {
     setShown(dialog);
-    if (dialog?.kind === "prompt") setValue(dialog.initial);
+    if (dialog?.kind === "prompt") {
+      setValue(dialog.initial);
+      setChecked(!!dialog.option?.checked);
+    }
   }
 
   useEffect(() => {
@@ -130,7 +134,7 @@ export function Dialogs() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              dialog.resolve(value);
+              dialog.resolve(value, checked);
             }}
           >
             {dialog.label && <p className="mb-2 truncate text-[12px] text-fg-muted" title={dialog.label}>{dialog.label}</p>}
@@ -144,6 +148,12 @@ export function Dialogs() {
               autoCapitalize="off"
               autoCorrect="off"
             />
+            {dialog.option && (
+              <label className="mt-3 flex items-center gap-2 text-fg select-none">
+                <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+                {dialog.option.label}
+              </label>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <Button onClick={() => dialog.resolve(null)}>Cancel</Button>
               <Button type="submit" variant="primary">
