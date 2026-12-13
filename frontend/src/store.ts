@@ -78,6 +78,14 @@ export const isPage = (key: string | null): key is Page => !!key && key in pageT
 
 export const pageTitle = (page: Page) => pageTitles[page];
 
+/** Key of a blank tab of the main area, which offers what to open in it. */
+const blankKey = (id: string) => `new:${id}`;
+
+/** Whether a tab's key is a blank tab's. */
+export const isBlank = (key: string | null) => !!key?.startsWith("new:");
+
+export const BLANK_TITLE = "New Tab";
+
 /** Key of a diff's tab in the main area. source is the commit's hash, or "staged" or "changes". */
 export const diffKey = (source: string, path: string) => `diff:${source}:${path}`;
 
@@ -101,10 +109,15 @@ interface State {
   root: string | null;
   files: OpenFile[];
   diffs: DiffTab[];
-  /** Current tab of the main area: a file path, diffKey() of a diff, termKey(id) of a terminal shown there, or a Page. */
+  /**
+   * Current tab of the main area: a file path, diffKey() of a diff, termKey(id) of a terminal
+   * shown there, a Page, or a blank tab's key.
+   */
   active: string | null;
   /** The app's own pages open in the main area, in the order they were opened. */
   pages: Page[];
+  /** Keys of the blank tabs, in the order they were opened. */
+  blanks: string[];
   /** The version that ran before an update, while the release notes greet the new one. */
   changelogSince: string | null;
   terms: TermTab[];
@@ -148,6 +161,7 @@ export const useApp = create<State>(() => ({
   diffs: [],
   active: null,
   pages: [],
+  blanks: [],
   changelogSince: null,
   terms: [],
   activeTerm: null,
@@ -175,13 +189,17 @@ export const remoteConn = (s: State) => (isLocal(s.conn) ? null : s.conn);
 
 const inPlace = (terms: TermTab[], place: TermPlace) => terms.filter((t) => t.place === place);
 
-/** Tabs of the main area in display order: files, diffs, terminals, then the app's pages. */
-const mainTabs = (s: Pick<State, "files" | "diffs" | "terms" | "pages">) => [
+/** Tabs of the main area in display order: files, diffs, terminals, the app's pages, then blank tabs. */
+const mainTabs = (s: Pick<State, "files" | "diffs" | "terms" | "pages" | "blanks">) => [
   ...s.files.map((f) => f.path),
   ...s.diffs.map((d) => d.key),
   ...inPlace(s.terms, "editor").map((t) => termKey(t.id)),
   ...s.pages,
+  ...s.blanks,
 ];
+
+/** Whether a folder is open, locally or on a host: what blank tabs need. */
+export const hasWorkspace = (s: Pick<State, "conn" | "root">) => !!s.conn && !!s.root;
 
 /** The tab to show after `current` left `before`: the same one if it's still there, else its neighbour. */
 function nextTab(before: string[], after: string[], current: string | null): string | null {
@@ -335,8 +353,9 @@ export async function disconnect(): Promise<boolean> {
   set((s) => ({
     files: [],
     diffs: [],
+    blanks: [],
     // Local terminals in the main area and the app's pages stay open.
-    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms, pages: s.pages }), s.active),
+    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms, pages: s.pages, blanks: [] }), s.active),
     root: null,
     conn: null,
     target: null,
@@ -914,6 +933,7 @@ export function closeActiveTab() {
   const term = terms.find((t) => termKey(t.id) === active);
   if (term) closeTerminal(term.id);
   else if (isPage(active)) closePage(active);
+  else if (isBlank(active)) closeBlank(active);
   else if (get().diffs.some((d) => d.key === active)) closeDiff(active);
   else void closeFile(active);
 }
@@ -946,6 +966,31 @@ export function closePage(page: Page) {
     const pages = s.pages.filter((p) => p !== page);
     return { pages, active: nextTab(mainTabs(s), mainTabs({ ...s, pages }), s.active) };
   });
+}
+
+// ---------- blank tabs ----------
+
+/** Opens a blank tab, which offers what to open in it, while a folder is open. */
+export function openBlank() {
+  if (!hasWorkspace(get())) return;
+  const key = blankKey(uid());
+  set((s) => ({ blanks: [...s.blanks, key], active: key }));
+}
+
+export function closeBlank(key: string) {
+  set((s) => {
+    const blanks = s.blanks.filter((k) => k !== key);
+    return { blanks, active: nextTab(mainTabs(s), mainTabs({ ...s, blanks }), s.active) };
+  });
+}
+
+/**
+ * Replaces a blank tab with a terminal in the main area, where new terminals run: a shell,
+ * or Claude Code.
+ */
+export function openFromBlank(key: string, what: "shell" | "claude") {
+  set((s) => ({ blanks: s.blanks.filter((k) => k !== key) }));
+  return newTerminal(defaultTermKind(), what === "claude" ? "claude" : undefined, "editor");
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */

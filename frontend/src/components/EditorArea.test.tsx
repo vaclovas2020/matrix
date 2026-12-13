@@ -6,7 +6,7 @@ import { About, FS, Git, Term, Updates, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { ABOUT_KEY, CHANGELOG_KEY, diffKey, openDiff, openPage, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { EditorArea } from "./EditorArea";
@@ -158,6 +158,68 @@ describe("images", () => {
   });
 });
 
+describe("blank tabs", () => {
+  const newTab = () => screen.getByRole("button", { name: "New tab" });
+
+  it("open from the + after the last tab, only while a folder is open", async () => {
+    vi.mocked(Term.Open).mockResolvedValue(undefined);
+    const { unmount } = render(<EditorArea />);
+    expect(newTab().previousElementSibling).toHaveAttribute("title", b);
+    await userEvent.click(newTab());
+    const [key] = useApp.getState().blanks;
+    expect(useApp.getState().active).toBe(key);
+    expect(editor().getModel()).toBeNull();
+    expect(newTab().previousElementSibling).toHaveTextContent("New Tab");
+    expect(screen.getByText("A shell on me@box")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code on me@box")).toBeInTheDocument();
+    unmount();
+
+    for (const over of [{ root: null }, { conn: null, root: null }]) {
+      useApp.setState({ ...over, blanks: [] });
+      const { unmount } = render(<EditorArea />);
+      expect(screen.queryByRole("button", { name: "New tab" })).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("show the tab bar in an open folder with no tabs, and say where things run", async () => {
+    useApp.setState({ conn: { ...remote, id: "local", label: "This Mac" }, files: [], active: null });
+    render(<EditorArea />);
+    await userEvent.click(newTab());
+    expect(screen.getByText("A shell on this Mac")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["New Terminal", ""],
+    ["New Claude Code Session", "claude"],
+  ])("turn into what is picked: %s", async (label, command) => {
+    vi.mocked(Term.Open).mockResolvedValue(undefined);
+    vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
+    render(<EditorArea />);
+    await userEvent.click(newTab());
+    await userEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", cwd: "/repo", command }));
+    const [term] = useApp.getState().terms;
+    expect(useApp.getState()).toMatchObject({ blanks: [], active: termKey(term.id) });
+    expect(screen.queryByText("New Tab")).not.toBeInTheDocument();
+  });
+
+  it("close with the button or a middle click", async () => {
+    render(<EditorArea />);
+    await userEvent.click(newTab());
+    await userEvent.click(newTab());
+    expect(useApp.getState().blanks).toHaveLength(2);
+    const tabs = () => screen.getAllByText("New Tab").map((t) => t.closest("div")!);
+    // Another tab is in front: picking a blank one shows it.
+    await userEvent.click(tabs()[0]);
+    expect(useApp.getState().active).toBe(useApp.getState().blanks[0]);
+    await userEvent.click(within(tabs()[0]).getByTitle("Close (⌘W)"));
+    fireEvent(tabs()[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(useApp.getState().blanks).toEqual([]);
+    expect(isBlank(useApp.getState().active)).toBe(false);
+  });
+});
+
 describe("About Matrix", () => {
   it("shows its tab after the others, and closes it", async () => {
     vi.mocked(About.Info).mockResolvedValue({ version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" });
@@ -167,9 +229,10 @@ describe("About Matrix", () => {
     // A build that doesn't know its Wails version leaves the line out.
     expect(screen.queryByText("Wails")).not.toBeInTheDocument();
     expect(screen.getByText("macOS 27.2 (Intel)")).toBeInTheDocument();
-    const tabs = screen.getByText("About Matrix").closest("div")!.parentElement!;
-    expect(tabs.lastElementChild).toHaveTextContent("About Matrix");
-    await userEvent.click(within(tabs.lastElementChild as HTMLElement).getByTitle("Close (⌘W)"));
+    // The last tab, before the button that opens a new one.
+    const tab = screen.getByText("About Matrix").closest("div")!;
+    expect(tab.nextElementSibling).toBe(screen.getByRole("button", { name: "New tab" }));
+    await userEvent.click(within(tab).getByTitle("Close (⌘W)"));
     expect(screen.queryByText("About Matrix")).not.toBeInTheDocument();
     expect(useApp.getState()).toMatchObject({ pages: [], active: b });
   });
