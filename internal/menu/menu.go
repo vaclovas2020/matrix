@@ -144,10 +144,23 @@ func (s *Service) Recent() []Workspace {
 	return append([]Workspace(nil), s.items...)
 }
 
+// Hosts returns the hosts in ~/.ssh/config, read again.
+//
+//wails:ignore
+func (s *Service) Hosts() []string { return s.listHosts() }
+
 // WindowURL is the URL of a new window that opens the recent workspace with this key.
 func WindowURL(key string) string {
 	return "/?new&open=" + url.QueryEscape(key)
 }
+
+// HostWindowURL is the URL of a new window that connects to the SSH host with this alias.
+func HostWindowURL(alias string) string {
+	return "/?new&host=" + url.QueryEscape(alias)
+}
+
+// PickWindowURL is the URL of a new window that asks for a local file or folder to open.
+const PickWindowURL = "/?new&pick"
 
 // fill rebuilds the Recent Workspaces submenu from s.items. Call it with s.mu held: only
 // SetRecent, which also holds it, changes s.items.

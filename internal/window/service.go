@@ -32,6 +32,7 @@ type Service struct {
 	windows map[uint]Closable // open windows, by ID
 	unsaved map[uint]bool     // windows that have unsaved files
 	allowed map[uint]bool     // windows the user let close anyway
+	used    uint              // the window that came to the front last
 	// quitting is set while the app asks its windows whether it may quit.
 	quitting bool
 	quit     func()
@@ -61,6 +62,36 @@ func (s *Service) Add(w Closable) {
 	s.mu.Lock()
 	s.windows[w.ID()] = w
 	s.mu.Unlock()
+}
+
+// Focused records that the window with this ID came to the front.
+//
+//wails:ignore
+func (s *Service) Focused(id uint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, open := s.windows[id]; open {
+		s.used = id
+	}
+}
+
+// LastUsed returns the open window that came to the front last, or else the one opened
+// last. It is nil when no window is open.
+//
+//wails:ignore
+func (s *Service) LastUsed() Closable {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w, open := s.windows[s.used]; open {
+		return w
+	}
+	var last Closable
+	for id, w := range s.windows {
+		if last == nil || id > last.ID() {
+			last = w
+		}
+	}
+	return last
 }
 
 // SetUnsaved records whether the calling window has unsaved files.

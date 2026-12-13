@@ -447,6 +447,26 @@ describe("reopening the last workspace", () => {
     expect(store.workspaceToRestore()).toMatchObject({ root: "/my app&b" });
   });
 
+  it("a window opened from the Dock to connect to a host or pick a folder does it once", () => {
+    window.history.replaceState(null, "", `/?new&host=${encodeURIComponent("my box")}`);
+    expect(store.dockRequest()).toEqual({ host: "my box" });
+    expect(store.dockRequest()).toBeNull();
+    // It doesn't reopen the workspace open last either.
+    expect(store.workspaceToRestore()).toBeNull();
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/?new&pick");
+    expect(store.dockRequest()).toEqual({ pick: true });
+    expect(store.dockRequest()).toBeNull();
+  });
+
+  it("other windows weren't opened for anything from the Dock", () => {
+    for (const url of ["/", "/?new", "/?new&open=recent%3Ame%40box%3A%2Fa", "/?new&host="]) {
+      sessionStorage.clear();
+      window.history.replaceState(null, "", url);
+      expect(store.dockRequest()).toBeNull();
+    }
+  });
+
   it("a window opened for a workspace no longer listed starts empty", () => {
     store.openFolder(remote, "/a");
     window.history.replaceState(null, "", "/?new&open=recent%3Ame%40box%3A%2Fgone");

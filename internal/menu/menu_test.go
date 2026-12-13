@@ -233,3 +233,21 @@ func TestWindowURL(t *testing.T) {
 		t.Errorf("WindowURL = %q, want %q", got, want)
 	}
 }
+
+func TestHostWindowURL(t *testing.T) {
+	if got, want := HostWindowURL("my box&co"), "/?new&host=my+box%26co"; got != want {
+		t.Errorf("HostWindowURL = %q, want %q", got, want)
+	}
+}
+
+func TestHostsReadsTheConfigAgain(t *testing.T) {
+	hosts := []string{"a"}
+	s := NewService(func() []string { return hosts })
+	if got := s.Hosts(); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("Hosts() = %v", got)
+	}
+	hosts = []string{"a", "b"}
+	if got := s.Hosts(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("after a change, Hosts() = %v", got)
+	}
+}

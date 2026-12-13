@@ -373,6 +373,8 @@ const RECENT_KEY = "matrix.recent";
 const LAST_KEY = "matrix.last";
 /** Set in a window's session once it has looked for a workspace to reopen. */
 const RESTORED_KEY = "matrix.restored";
+/** Set in a window's session once it has done what the Dock menu opened it for. */
+const DOCK_KEY = "matrix.dock-request";
 
 export function loadRecent(): Recent[] {
   try {
@@ -450,6 +452,24 @@ export function workspaceToRestore(): Recent | null {
   if (open !== null) return loadRecent().find((r) => recentKey(r) === open) ?? null;
   if (params.has("new")) return null;
   return loadLast();
+}
+
+/** What a window opened from the Dock menu should do: connect to an SSH host, or ask for a local file or folder. */
+export type DockRequest = { host: string } | { pick: true };
+
+/**
+ * What the Dock menu opened this window for, once: a reloaded window starts empty. SSH
+ * Hosts opens a window with "?new&host=<alias>", and Open File or Folder… one with
+ * "?new&pick". Recent Workspaces is left to workspaceToRestore.
+ */
+export function dockRequest(): DockRequest | null {
+  if (sessionStorage.getItem(DOCK_KEY)) return null;
+  sessionStorage.setItem(DOCK_KEY, "1");
+  const params = new URLSearchParams(window.location.search);
+  const host = params.get("host");
+  if (host) return { host };
+  if (params.has("pick")) return { pick: true };
+  return null;
 }
 
 export function forgetRecent(r: Recent) {

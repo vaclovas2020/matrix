@@ -219,3 +219,27 @@ func TestUnsavedElsewhere(t *testing.T) {
 		t.Error("without a window, every window counts")
 	}
 }
+
+func TestLastUsed(t *testing.T) {
+	h, w := newHarness(t, 3)
+	if got := h.svc.LastUsed(); got != w[2] {
+		t.Fatalf("with none focused: %v, want the window opened last", got)
+	}
+	h.svc.Focused(1)
+	if got := h.svc.LastUsed(); got != w[0] {
+		t.Fatalf("LastUsed = %v, want window 1", got)
+	}
+	h.svc.Focused(9) // not a window: ignored
+	if got := h.svc.LastUsed(); got != w[0] {
+		t.Fatalf("after an unknown window: %v, want window 1", got)
+	}
+	w[0].Close()
+	if got := h.svc.LastUsed(); got != w[2] {
+		t.Fatalf("after it closed: %v, want the window opened last", got)
+	}
+	w[1].Close()
+	w[2].Close()
+	if got := h.svc.LastUsed(); got != nil {
+		t.Fatalf("with no window open: %v", got)
+	}
+}
