@@ -1,13 +1,13 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Clipboard } from "@wailsio/runtime";
 import { FS, Git, type Entry } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
-import { entry, gitStatus, openFileTab, remote } from "../test/fixtures";
+import { change, entry, gitStatus, openFileTab, remote } from "../test/fixtures";
 import { Dialogs } from "./Chrome";
-import { FileTree } from "./FileTree";
+import { FileTree, TREE_REFRESH_MS } from "./FileTree";
 
 vi.mock("../buffers");
 
@@ -119,4 +119,106 @@ it("copies a path", async () => {
   const user = await show();
   await menu(user, "/repo/a.txt", "Copy Path");
   expect(Clipboard.SetText).toHaveBeenCalledWith("/repo/a.txt");
+});
+
+it("marks changed files with their git status, and the folders they are in", async () => {
+  disk["/repo/src"] = [entry("/repo/src/b.txt"), entry("/repo/src/new.txt"), entry("/repo/src/same.txt")];
+  disk["/repo"].push(entry("/repo/clean", true), entry("/repo/fight.txt"), entry("/repo/staged.txt"));
+  useGit.setState({
+    status: gitStatus({
+      files: [
+        change("src/b.txt", { worktree: "M" }),
+        change("src/new.txt", { worktree: "?" }),
+        change("fight.txt", { index: "U", worktree: "U", conflict: true }),
+        change("staged.txt", { index: "A", worktree: "M" }),
+        change("gone.txt", { worktree: "D" }),
+      ],
+    }),
+  });
+  const user = await show();
+  await user.click(screen.getByTitle("/repo/src"));
+  await screen.findByTitle("/repo/src/b.txt");
+
+  const mark = (path: string) => screen.getByTitle(path).querySelector("[aria-label]");
+  expect(mark("/repo/src/b.txt")).toHaveTextContent("M");
+  expect(mark("/repo/src/b.txt")).toHaveAccessibleName("Modified");
+  expect(screen.getByText("b.txt")).toHaveClass("text-amber-700");
+  expect(mark("/repo/src/new.txt")).toHaveTextContent("U");
+  expect(screen.getByText("new.txt")).toHaveClass("text-green-700");
+  expect(mark("/repo/fight.txt")).toHaveAccessibleName("Conflict");
+  // Staged as new, and edited since: still a new file.
+  expect(mark("/repo/staged.txt")).toHaveTextContent("A");
+  expect(mark("/repo/src/same.txt")).toBeNull();
+  expect(mark("/repo/a.txt")).toBeNull();
+  // The changes in the folder are shown in the colour of the one that matters most.
+  expect(mark("/repo/src")).toHaveAccessibleName("Contains changes");
+  expect(screen.getByText("src")).toHaveClass("text-amber-700");
+  expect(mark("/repo/clean")).toBeNull();
+
+  act(() => useGit.setState({ status: gitStatus({ files: [change("src/new.txt", { worktree: "?" })] }) }));
+  expect(mark("/repo/src/b.txt")).toBeNull();
+  expect(screen.getByText("src")).toHaveClass("text-green-700");
+
+  act(() => useGit.setState({ status: gitStatus({ files: [change("src/new.txt", { worktree: "?" }), change("src/b.txt", { conflict: true })] }) }));
+  expect(screen.getByText("src")).toHaveClass("text-danger");
+
+  act(() => useGit.setState({ status: { ...gitStatus(), repo: false, files: null } }));
+  expect(mark("/repo/src")).toBeNull();
+});
+
+describe("while the tree is visible", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const later = () => act(() => vi.advanceTimersByTimeAsync(TREE_REFRESH_MS));
+
+  it("shows files that other programs add, and refreshes the git status then", async () => {
+    const user = await show();
+    await user.click(screen.getByTitle("/repo/src"));
+    await screen.findByTitle("/repo/src/b.txt");
+    vi.mocked(FS.ListDir).mockClear();
+
+    // Nothing changed: the git status is left alone.
+    await later();
+    expect(FS.ListDir).toHaveBeenCalledWith("c1", "/repo");
+    expect(FS.ListDir).toHaveBeenCalledWith("c1", "/repo/src");
+    expect(Git.Status).not.toHaveBeenCalled();
+
+    disk["/repo/src"] = [entry("/repo/src/b.txt"), entry("/repo/src/c.txt")];
+    await later();
+    expect(screen.getByTitle("/repo/src/c.txt")).toBeInTheDocument();
+    expect(Git.Status).toHaveBeenCalledOnce();
+  });
+
+  it("keeps quiet about folders it can no longer list", async () => {
+    await show();
+    vi.mocked(FS.ListDir).mockRejectedValue(new Error("gone"));
+    await later();
+    expect(FS.ListDir).toHaveBeenCalled();
+    expect(useApp.getState().toast).toBeNull();
+    expect(screen.getByTitle("/repo/a.txt")).toBeInTheDocument();
+  });
+
+  it("stops while another view is shown, and catches up when it's back", async () => {
+    await show();
+    act(() => useApp.setState({ sidebarView: "git" }));
+    disk["/repo"] = [entry("/repo/src", true), entry("/repo/z.txt")];
+    vi.mocked(FS.ListDir).mockClear();
+    await later();
+    expect(FS.ListDir).not.toHaveBeenCalled();
+
+    act(() => useApp.setState({ sidebarView: "files" }));
+    expect(await screen.findByTitle("/repo/z.txt")).toBeInTheDocument();
+  });
+
+  it("reloads when the window gets the focus back", async () => {
+    await show();
+    disk["/repo"] = [entry("/repo/src", true), entry("/repo/z.txt")];
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByTitle("/repo/z.txt")).toBeInTheDocument();
+  });
 });

@@ -1,4 +1,4 @@
-// How git's one-letter file status codes are shown in the git panel.
+// How git's one-letter file status codes are shown in the git panel and the file tree.
 
 const green = "text-green-700 dark:text-green-500";
 const amber = "text-amber-700 dark:text-amber-400";

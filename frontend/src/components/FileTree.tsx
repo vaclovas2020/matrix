@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Clipboard } from "@wailsio/runtime";
-import { FS, basename, dirname, errMsg, isInside, joinPath, type Entry } from "../api";
+import { FS, basename, dirname, errMsg, isInside, joinPath, type Entry, type FileStatus, type GitStatus } from "../api";
 import { refreshStatus, useGit } from "../git";
 import { confirmDialog, fileDeleted, fileRenamed, isLocal, openFile, promptText, toast, useApp } from "../store";
+import { fileCode } from "./fileCodes";
 import { Icon } from "./ui";
+
+/** How often the open folders are listed again while the tree is visible, to show what other programs changed. */
+export const TREE_REFRESH_MS = 3000;
 
 interface Row {
   entry: Entry;
@@ -18,12 +22,46 @@ interface Menu {
   entry: Entry | null; // null = root/background
 }
 
+/** The status code to show for a changed file: a conflict, or else the change that tells most about it. */
+function codeOf(f: FileStatus): string {
+  if (f.conflict) return "!";
+  if (f.worktree === "?") return "?";
+  // A new path, even if it was edited since it was staged.
+  if (f.index === "A" || f.index === "R" || f.index === "C") return f.index;
+  return f.worktree || f.index;
+}
+
+/** For a folder: conflicts matter most, then changes to files git knows, then new files. */
+const rank = (code: string) => (code === "!" ? 3 : code === "?" || code === "A" ? 1 : 2);
+const folderCode = (code: string) => (code === "!" ? "!" : rank(code) === 1 ? "A" : "M");
+
+/** Status codes by absolute path: of the changed files, and of the folders they are in. */
+function decorations(git: GitStatus | null) {
+  const files = new Map<string, string>();
+  const folders = new Map<string, string>();
+  if (!git?.repo) return { files, folders };
+  for (const f of git.files ?? []) {
+    const code = codeOf(f);
+    let p = joinPath(git.root, f.path);
+    files.set(p, code);
+    while (p !== git.root && isInside(p, git.root)) {
+      p = dirname(p);
+      const had = folders.get(p);
+      if (!had || rank(code) > rank(had)) folders.set(p, folderCode(code));
+    }
+  }
+  return { files, folders };
+}
+
+const sameEntries = (a: Entry[] | undefined, b: Entry[]) => !!a && JSON.stringify(a) === JSON.stringify(b);
+
 /** Lazily-loaded directory tree of the open folder. Render with key={root} so it resets per folder. */
 export function FileTree({ refreshKey }: { refreshKey: number }) {
   const conn = useApp((s) => s.conn);
   const root = useApp((s) => s.root)!;
   const active = useApp((s) => s.active);
   const git = useGit((s) => s.status);
+  const visible = useApp((s) => s.sidebarOpen && s.sidebarView === "files");
   const [children, setChildren] = useState<Map<string, Entry[]>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set([root]));
   const [loading, setLoading] = useState<Set<string>>(new Set());
@@ -35,34 +73,47 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
   useEffect(() => {
     expandedRef.current = expanded;
   }, [expanded]);
+  // What is shown, to tell whether a quiet reload found anything new.
+  const childrenRef = useRef(children);
+  useEffect(() => {
+    childrenRef.current = children;
+  }, [children]);
 
+  /**
+   * Lists a folder. A quiet load is one the user didn't ask for: it shows no progress or errors, and
+   * keeps the tree as it is if nothing changed. Resolves with the entries, and whether they changed.
+   */
   const load = useCallback(
-    async (dir: string): Promise<Entry[]> => {
-      if (!conn) return [];
-      setLoading((s) => new Set(s).add(dir));
+    async (dir: string, quiet = false): Promise<[Entry[], boolean]> => {
+      if (!conn) return [[], false];
+      if (!quiet) setLoading((s) => new Set(s).add(dir));
       try {
         const list = (await FS.ListDir(conn.id, dir)) ?? [];
-        setChildren((m) => new Map(m).set(dir, list));
-        return list;
+        const changed = !sameEntries(childrenRef.current.get(dir), list);
+        if (changed || !quiet) setChildren((m) => new Map(m).set(dir, list));
+        return [list, changed];
       } catch (e) {
-        toast(`${dir}: ${errMsg(e)}`, true);
-        return [];
+        if (!quiet) toast(`${dir}: ${errMsg(e)}`, true);
+        return [[], false];
       } finally {
-        setLoading((s) => {
-          const n = new Set(s);
-          n.delete(dir);
-          return n;
-        });
+        if (!quiet)
+          setLoading((s) => {
+            const n = new Set(s);
+            n.delete(dir);
+            return n;
+          });
       }
     },
     [conn],
   );
 
-  // Also reloads the expanded folders inside, as far as they still exist.
+  // Also reloads the expanded folders inside, as far as they still exist. Resolves with whether anything changed.
   const loadTree = useCallback(
-    (dir: string): Promise<void> => {
-      const walk = async (d: string) => {
-        for (const e of await load(d)) if (e.isDir && expandedRef.current.has(e.path)) void walk(e.path);
+    (dir: string, quiet = false): Promise<boolean> => {
+      const walk = async (d: string): Promise<boolean> => {
+        const [list, changed] = await load(d, quiet);
+        const inner = await Promise.all(list.filter((e) => e.isDir && expandedRef.current.has(e.path)).map((e) => walk(e.path)));
+        return changed || inner.includes(true);
       };
       return walk(dir);
     },
@@ -73,6 +124,45 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
   useEffect(() => {
     void loadTree(root);
   }, [loadTree, root, refreshKey]);
+
+  // Shows what other programs change, such as a build or git in a terminal: while the tree is visible, now and
+  // then, and when the window gets the focus back. A change can be one git sees too.
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    if (!visible) {
+      wasVisible.current = false;
+      return;
+    }
+    let timer: number | undefined;
+    let stopped = false;
+    let running = false;
+    const reload = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        if ((await loadTree(root, true)) && !stopped) void refreshStatus();
+      } finally {
+        running = false;
+      }
+    };
+    const tick = async () => {
+      await reload();
+      if (!stopped) timer = window.setTimeout(tick, TREE_REFRESH_MS);
+    };
+    const onFocus = () => void reload();
+    // The tree was loaded when it was made, but not while it was hidden.
+    if (wasVisible.current) timer = window.setTimeout(tick, TREE_REFRESH_MS);
+    else void tick();
+    wasVisible.current = true;
+    window.addEventListener("focus", onFocus);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [visible, loadTree, root]);
+
+  const marks = useMemo(() => decorations(git), [git]);
 
   const rows = useMemo(() => {
     const out: Row[] = [];
@@ -183,6 +273,8 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
         const isOpen = expanded.has(entry.path);
         const isActive = entry.path === active;
         const dimmed = ignored ? "opacity-50" : "";
+        const code = (entry.isDir ? marks.folders : marks.files).get(entry.path);
+        const mark = code ? fileCode(code) : null;
         return (
           <div
             key={entry.path}
@@ -200,8 +292,19 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
               <span className="w-3.5 shrink-0" />
             )}
             <Icon name={entry.isDir ? "folder" : "file"} className={`size-4 ${entry.isDir ? "text-sky-500" : "text-fg-muted"} ${dimmed}`} />
-            <span className={`truncate ${entry.isSymlink ? "italic" : ""} ${dimmed}`}>{entry.name}</span>
-            {entry.isDir && loading.has(entry.path) && <span className="ml-auto text-[11px] text-fg-muted">…</span>}
+            <span className={`truncate ${entry.isSymlink ? "italic" : ""} ${mark?.color ?? ""} ${dimmed}`}>{entry.name}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 text-[11px]">
+              {entry.isDir && loading.has(entry.path) && <span className="text-fg-muted">…</span>}
+              {mark && (
+                <span
+                  className={`w-3 text-center font-medium ${mark.color}`}
+                  title={entry.isDir ? "Contains changes" : mark.label}
+                  aria-label={entry.isDir ? "Contains changes" : mark.label}
+                >
+                  {entry.isDir ? "•" : mark.letter}
+                </span>
+              )}
+            </span>
           </div>
         );
       })}
