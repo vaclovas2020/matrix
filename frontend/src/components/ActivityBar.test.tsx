@@ -1,10 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it } from "vitest";
-import { useApp } from "../store";
+import { Application } from "@wailsio/runtime";
+import { beforeEach, expect, it, vi } from "vitest";
+import { ABOUT_KEY, CHANGELOG_KEY, useApp } from "../store";
+import { checkForUpdates } from "../updates";
 import { ActivityBar } from "./ActivityBar";
 
-beforeEach(() => useApp.setState(useApp.getInitialState(), true));
+vi.mock("../updates", () => ({ checkForUpdates: vi.fn<() => Promise<void>>(async () => {}) }));
+
+beforeEach(() => {
+  useApp.setState(useApp.getInitialState(), true);
+  vi.mocked(checkForUpdates).mockClear();
+  vi.mocked(Application.Quit).mockClear();
+});
 
 const pressed = () => screen.queryAllByRole("button", { pressed: true }).map((b) => b.title);
 
@@ -33,4 +41,54 @@ it("shows the Claude sessions", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Claude" }));
   expect(useApp.getState()).toMatchObject({ sidebarView: "claude", sidebarOpen: true });
   expect(pressed()).toEqual(["Claude"]);
+});
+
+const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Menu" }));
+const items = () =>
+  [...screen.getByRole("menu", { name: "Matrix" }).querySelectorAll("li")].map((li) => (li.getAttribute("role") === "separator" ? "-" : li.textContent));
+
+it("opens the Matrix menu below the sidebar button", async () => {
+  render(<ActivityBar />);
+  const buttons = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+  expect(buttons.slice(-2)).toEqual(["Hide sidebar", "Menu"]);
+  expect(screen.queryByRole("menu")).toBeNull();
+  await openMenu();
+  expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "true");
+  expect(items()).toEqual(["About Matrix", "Release Notes…", "Check for Updates…", "-", "Quit Matrix"]);
+  await openMenu();
+  expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("runs the item picked and closes", async () => {
+  render(<ActivityBar />);
+  const pick = async (label: string) => {
+    await openMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: label }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  };
+  await pick("About Matrix");
+  expect(useApp.getState().active).toBe(ABOUT_KEY);
+  await pick("Release Notes…");
+  expect(useApp.getState().active).toBe(CHANGELOG_KEY);
+  await pick("Check for Updates…");
+  expect(checkForUpdates).toHaveBeenCalledOnce();
+  await pick("Quit Matrix");
+  expect(Application.Quit).toHaveBeenCalledOnce();
+});
+
+it("closes on Escape, a click outside, or leaving the window", async () => {
+  render(<ActivityBar />);
+  await openMenu();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  await openMenu();
+  await userEvent.click(document.querySelector(".fixed.inset-0")!);
+  expect(screen.queryByRole("menu")).toBeNull();
+  await openMenu();
+  fireEvent.blur(window);
+  expect(screen.queryByRole("menu")).toBeNull();
+  // Other keys leave it open.
+  await openMenu();
+  await userEvent.keyboard("a");
+  expect(screen.getByRole("menu")).toBeInTheDocument();
 });
