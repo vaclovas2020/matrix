@@ -16,6 +16,14 @@ export interface ClaudeSession {
 }
 
 /**
+ * Drop is files from this Mac dropped on a folder of the workspace.
+ */
+export interface Drop {
+    "files": string[] | null;
+    "dir": string;
+}
+
+/**
  * Entry is a directory listing item.
  */
 export interface Entry {

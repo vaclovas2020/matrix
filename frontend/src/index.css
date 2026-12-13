@@ -91,3 +91,9 @@
 [data-separator="active"] {
   @apply bg-status;
 }
+
+/* The folder that files dragged from Finder go to. The Wails runtime sets the class on the
+   element with data-file-drop-target under the pointer. */
+.file-drop-target-active {
+  @apply bg-accent/25 outline outline-1 -outline-offset-1 outline-accent;
+}

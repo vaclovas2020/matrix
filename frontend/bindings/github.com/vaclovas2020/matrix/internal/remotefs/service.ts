@@ -60,6 +60,15 @@ export function Home(connID: string): $CancellablePromise<string> {
 }
 
 /**
+ * Import copies files and folders from this Mac into dir on the connection: uploads them
+ * to a remote host. A name dir already has is replaced if replace is set, else skipped.
+ * Returns how many of the sources were copied.
+ */
+export function Import(connID: string, sources: string[] | null, dir: string, replace: boolean): $CancellablePromise<number> {
+    return $Call.ByID(1564240353, connID, sources, dir, replace);
+}
+
+/**
  * ListDir lists a directory: directories first, then files, case-insensitive by name.
  * Git's own data (.git) is left out.
  */

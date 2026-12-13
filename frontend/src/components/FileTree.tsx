@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Clipboard } from "@wailsio/runtime";
-import { FS, basename, dirname, errMsg, isInside, joinPath, type Entry, type FileStatus, type GitStatus } from "../api";
+import { Clipboard, Events } from "@wailsio/runtime";
+import { FS, basename, dirname, errMsg, isInside, joinPath, type Drop, type Entry, type FileStatus, type GitStatus } from "../api";
 import { refreshStatus, useGit } from "../git";
-import { confirmDialog, fileDeleted, fileRenamed, isLocal, openFile, promptText, toast, useApp } from "../store";
+import { confirmDialog, fileDeleted, fileRenamed, isLocal, openFile, promptText, syncOpenFiles, toast, useApp } from "../store";
 import { fileCode } from "./fileCodes";
 import { Icon } from "./ui";
 
@@ -52,6 +52,8 @@ function decorations(git: GitStatus | null) {
   }
   return { files, folders };
 }
+
+const items = (n: number) => (n === 1 ? "1 item" : `${n} items`);
 
 const sameEntries = (a: Entry[] | undefined, b: Entry[]) => !!a && JSON.stringify(a) === JSON.stringify(b);
 
@@ -164,6 +166,47 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
 
   const marks = useMemo(() => decorations(git), [git]);
 
+  // Files dragged from Finder onto a folder are copied there, or uploaded to the remote host.
+  useEffect(() => {
+    const dropped = async ({ files, dir }: Drop) => {
+      if (!conn || !files?.length || (dir !== root && !isInside(dir, root))) return;
+      const local = isLocal(conn);
+      try {
+        const there = new Set(((await FS.ListDir(conn.id, dir)) ?? []).map((e) => e.name));
+        // A file dropped on the folder it's in is left as it is.
+        const clashes = files.filter((f) => there.has(basename(f)) && !(local && f === joinPath(dir, basename(f))));
+        let replace = false;
+        if (clashes.length) {
+          const one = clashes.length === 1;
+          const choice = await confirmDialog(
+            one ? `Replace “${basename(clashes[0])}”?` : `Replace ${clashes.length} items?`,
+            `${one ? "An item with this name is" : "Items with these names are"} already in “${basename(dir)}”. Replacing ${one ? "it" : "them"} can't be undone.`,
+            [
+              { id: "replace", label: "Replace", danger: true },
+              { id: "skip", label: "Skip" },
+              { id: "cancel", label: "Cancel", primary: true },
+            ],
+            clashes.map(basename).join("\n"),
+          );
+          if (choice !== "replace" && choice !== "skip") return;
+          replace = choice === "replace";
+        }
+        if (!local) toast(`Uploading ${items(files.length)} to ${basename(dir)}…`);
+        const copied = await FS.Import(conn.id, files, dir, replace);
+        setExpanded((s) => new Set(s).add(dir));
+        await load(dir);
+        toast(copied ? `${local ? "Copied" : "Uploaded"} ${items(copied)} to ${basename(dir)}` : "Nothing was copied");
+        if (replace) void syncOpenFiles(dir);
+        void refreshStatus();
+      } catch (e) {
+        // What was copied before it failed is shown.
+        void load(dir);
+        toast(`Could not copy to ${basename(dir)}: ${errMsg(e)}`, true);
+      }
+    };
+    return Events.On("files:dropped", (ev) => void dropped(ev.data as Drop));
+  }, [conn, root, load]);
+
   const rows = useMemo(() => {
     const out: Row[] = [];
     const ignoredPaths = new Set(git?.ignored?.map((p) => joinPath(git.root, p)));
@@ -265,6 +308,7 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
   return (
     <div
       className="relative min-h-full pb-6"
+      data-file-drop-target={root}
       onContextMenu={(e) => onContextMenu(e, null)}
       onClick={() => setMenu(null)}
     >
@@ -279,6 +323,8 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
           <div
             key={entry.path}
             title={entry.path}
+            // Files dropped on a file go next to it.
+            data-file-drop-target={entry.isDir ? entry.path : dirname(entry.path)}
             onClick={() => onClick(entry)}
             onContextMenu={(e) => onContextMenu(e, entry)}
             style={{ paddingLeft: 8 + depth * 12 }}

@@ -137,6 +137,8 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 		},
 		BackgroundColour: application.NewRGB(30, 30, 30),
 		URL:              url,
+		// Files from Finder can be dropped on the folders of the file tree.
+		EnableFileDrop: true,
 	}
 	if front := app.Window.Current(); front != nil {
 		if screen, err := front.GetScreen(); err == nil && screen != nil {
@@ -152,6 +154,11 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if windows.Closing(w.ID()) {
 			e.Cancel()
+		}
+	})
+	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		if drop, ok := remotefs.Dropped(e.Context().DroppedFiles(), e.Context().DropTargetDetails()); ok {
+			window.Emit(w, remotefs.EventFilesDropped, drop)
 		}
 	})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
