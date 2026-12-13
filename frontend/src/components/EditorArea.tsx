@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
-import { closeDiff, closeFile, closeTerminal, isClaudeTab, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
+import { ABOUT_KEY, closeAbout, closeDiff, closeFile, closeTerminal, isClaudeTab, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
+import { AboutView } from "./AboutView";
 import { DiffView, diffTitle } from "./DiffView";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
 import { Icon } from "./ui";
@@ -16,10 +17,12 @@ export function EditorArea() {
   const activeFile = files.find((f) => f.path === active);
   const activeTerm = terms.find((t) => termKey(t.id) === active);
   const activeDiff = diffs.find((d) => d.key === active);
+  const aboutOpen = useApp((s) => s.aboutOpen);
+  const aboutActive = aboutOpen && active === ABOUT_KEY;
 
   return (
     <div className="relative flex h-full flex-col bg-app">
-      {files.length + diffs.length + terms.length > 0 && (
+      {files.length + diffs.length + terms.length > 0 || aboutOpen ? (
         <div className="flex h-9 shrink-0 overflow-x-auto bg-panel [&::-webkit-scrollbar]:h-1">
           {files.map((f) => {
             const isActive = f.path === active;
@@ -56,15 +59,17 @@ export function EditorArea() {
           {terms.map((t) => (
             <TermTabButton key={t.id} tab={t} active={t === activeTerm} />
           ))}
+          {aboutOpen && <AboutTabButton active={aboutActive} />}
         </div>
-      )}
+      ) : null}
       <div className="relative min-h-0 flex-1">
         <CodeEditor path={activeFile && !activeFile.notice ? activeFile.path : null} />
         {activeFile?.notice && (
           <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
         )}
         {activeDiff && <DiffView tab={activeDiff} />}
-        {!activeFile && !activeTerm && !activeDiff && <EmptyState />}
+        {aboutActive && <AboutView />}
+        {!activeFile && !activeTerm && !activeDiff && !aboutActive && <EmptyState />}
         {terms.map((t) => (
           <TerminalView key={t.id} id={t.id} visible={t === activeTerm} />
         ))}
@@ -96,6 +101,31 @@ function DiffTabButton({ tab, active }: { tab: DiffTab; active: boolean }) {
         onClick={(e) => {
           e.stopPropagation();
           closeDiff(tab.key);
+        }}
+      >
+        <Icon name="close" className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** Tab of About Matrix. */
+function AboutTabButton({ active }: { active: boolean }) {
+  return (
+    <div
+      onClick={() => useApp.setState({ active: ABOUT_KEY })}
+      onAuxClick={(e) => e.button === 1 && closeAbout()}
+      className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
+        active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
+      }`}
+    >
+      <span className="truncate">About Matrix</span>
+      <button
+        className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
+        title="Close (⌘W)"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeAbout();
         }}
       >
         <Icon name="close" className="size-3.5" />

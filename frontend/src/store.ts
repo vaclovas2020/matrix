@@ -60,6 +60,9 @@ export type TermPlace = "panel" | "editor";
 /** Key of a terminal's tab in the main area. File tabs use their path, which starts with "/". */
 export const termKey = (id: string) => `term:${id}`;
 
+/** Key of the About Matrix tab in the main area. */
+export const ABOUT_KEY = "about";
+
 /** Key of a diff's tab in the main area. source is the commit's hash, or "staged" or "changes". */
 export const diffKey = (source: string, path: string) => `diff:${source}:${path}`;
 
@@ -83,8 +86,10 @@ interface State {
   root: string | null;
   files: OpenFile[];
   diffs: DiffTab[];
-  /** Current tab of the main area: a file path, diffKey() of a diff, or termKey(id) of a terminal shown there. */
+  /** Current tab of the main area: a file path, diffKey() of a diff, termKey(id) of a terminal shown there, or ABOUT_KEY. */
   active: string | null;
+  /** Whether the About Matrix tab is open. */
+  aboutOpen: boolean;
   terms: TermTab[];
   /** Current tab of the terminal panel. */
   activeTerm: string | null;
@@ -120,6 +125,7 @@ export const useApp = create<State>(() => ({
   files: [],
   diffs: [],
   active: null,
+  aboutOpen: false,
   terms: [],
   activeTerm: null,
   draggingTerm: null,
@@ -145,11 +151,12 @@ export const remoteConn = (s: State) => (isLocal(s.conn) ? null : s.conn);
 
 const inPlace = (terms: TermTab[], place: TermPlace) => terms.filter((t) => t.place === place);
 
-/** Tabs of the main area in display order: files, diffs, then terminals. */
-const mainTabs = (s: Pick<State, "files" | "diffs" | "terms">) => [
+/** Tabs of the main area in display order: files, diffs, terminals, then About Matrix. */
+const mainTabs = (s: Pick<State, "files" | "diffs" | "terms" | "aboutOpen">) => [
   ...s.files.map((f) => f.path),
   ...s.diffs.map((d) => d.key),
   ...inPlace(s.terms, "editor").map((t) => termKey(t.id)),
+  ...(s.aboutOpen ? [ABOUT_KEY] : []),
 ];
 
 /** The tab to show after `current` left `before`: the same one if it's still there, else its neighbour. */
@@ -304,8 +311,8 @@ export async function disconnect(): Promise<boolean> {
   set((s) => ({
     files: [],
     diffs: [],
-    // Local terminals in the main area stay open.
-    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms }), s.active),
+    // Local terminals in the main area and About Matrix stay open.
+    active: nextTab(mainTabs(s), mainTabs({ files: [], diffs: [], terms: s.terms, aboutOpen: s.aboutOpen }), s.active),
     root: null,
     conn: null,
     target: null,
@@ -837,6 +844,7 @@ export function closeActiveTab() {
   if (!active) return;
   const term = terms.find((t) => termKey(t.id) === active);
   if (term) closeTerminal(term.id);
+  else if (active === ABOUT_KEY) closeAbout();
   else if (get().diffs.some((d) => d.key === active)) closeDiff(active);
   else void closeFile(active);
 }
@@ -855,6 +863,17 @@ export function closeDiff(key: string) {
     const left = s.diffs.filter((d) => d.key !== key);
     return { diffs: left, active: nextTab(mainTabs(s), mainTabs({ ...s, diffs: left }), s.active) };
   });
+}
+
+// ---------- about ----------
+
+/** Shows the About Matrix tab, opening it if it isn't open yet. */
+export function openAbout() {
+  set({ aboutOpen: true, active: ABOUT_KEY });
+}
+
+export function closeAbout() {
+  set((s) => ({ aboutOpen: false, active: nextTab(mainTabs(s), mainTabs({ ...s, aboutOpen: false }), s.active) }));
 }
 
 /** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */

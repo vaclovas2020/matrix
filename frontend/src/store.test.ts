@@ -841,3 +841,30 @@ describe("diffs", () => {
     expect(vi.mocked(diffs.dispose).mock.calls).toEqual([[keyA], [keyB]]);
   });
 });
+
+describe("About Matrix", () => {
+  it("opens one tab, after the others, and makes it current", () => {
+    useApp.setState({ files: [openFileTab("/repo/x")], terms: [termTab("t1", { place: "editor" })], active: "/repo/x" });
+    store.openAbout();
+    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY });
+    useApp.setState({ active: "/repo/x" });
+    store.openAbout();
+    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY });
+  });
+
+  it("closes with ⌘W, showing the tab before it", () => {
+    useApp.setState({ terms: [termTab("t1", { place: "editor" })] });
+    store.openAbout();
+    store.closeActiveTab();
+    expect(state()).toMatchObject({ aboutOpen: false, active: "term:t1" });
+  });
+
+  it("stays open when the workspace closes", async () => {
+    useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });
+    store.openAbout();
+    expect(await store.disconnect()).toBe(true);
+    expect(state()).toMatchObject({ aboutOpen: true, active: store.ABOUT_KEY, files: [] });
+    store.closeAbout();
+    expect(state()).toMatchObject({ aboutOpen: false, active: null });
+  });
+});

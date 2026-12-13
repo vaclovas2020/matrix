@@ -16,6 +16,8 @@ export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/i
 export type { Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/internal/window";
 export { Service as Menu } from "../bindings/github.com/vaclovas2020/matrix/internal/menu";
+export { Service as About } from "../bindings/github.com/vaclovas2020/matrix/internal/about";
+export type { Info as AboutInfo } from "../bindings/github.com/vaclovas2020/matrix/internal/about";
 export * as AppEvents from "../bindings/events";
 
 /** Extracts a readable message from a rejected Wails call. */

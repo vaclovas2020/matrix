@@ -1,6 +1,9 @@
 package about
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -18,7 +21,7 @@ func TestCurrent(t *testing.T) {
 	t.Cleanup(func() { readBuildInfo, systemName = debug.ReadBuildInfo, macOSName })
 
 	got := Current()
-	want := Info{Wails: "v3.1.0", Go: strings.TrimPrefix(runtime.Version(), "go"), OS: "macOS 26.1", Arch: runtime.GOARCH}
+	want := Info{Wails: "v3.1.0", Go: strings.TrimPrefix(runtime.Version(), "go"), OS: "macOS 26.1", Arch: archName(runtime.GOARCH)}
 	if got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -47,29 +50,67 @@ func TestMacOSName(t *testing.T) {
 	}
 }
 
-func TestCredits(t *testing.T) {
-	i := Info{Wails: "v3.1.0", Go: "1.25.4", OS: "macOS 26.1", Arch: "arm64"}
-	if got := i.Credits(); got != "Wails v3.1.0\nGo 1.25.4\nmacOS 26.1 (Apple silicon)" {
-		t.Fatalf("got\n%s", got)
-	}
-	i.Wails, i.Arch = "", "amd64"
-	if got := i.Credits(); got != "Go 1.25.4\nmacOS 26.1 (Intel)" {
-		t.Fatalf("got\n%s", got)
-	}
-	if got := archName("riscv64"); got != "riscv64" {
-		t.Fatalf("got %q", got)
+func TestArchName(t *testing.T) {
+	for arch, want := range map[string]string{"arm64": "Apple silicon", "amd64": "Intel", "riscv64": "riscv64"} {
+		if got := archName(arch); got != want {
+			t.Errorf("%s: got %q, want %q", arch, got, want)
+		}
 	}
 }
 
-func TestVersions(t *testing.T) {
-	for version, want := range map[string][2]string{
-		"1.0.0":  {"1.0.0", ""},
-		"1.2.10": {"1.2.10", ""},
-		"dev":    {"", "dev"},
-		"":       {"", "dev"},
-	} {
-		if app, build := Versions(version); app != want[0] || build != want[1] {
-			t.Errorf("%q: got %q %q, want %q", version, app, build, want)
+// bundle makes Matrix.app/Contents with the given Info.plist, and runs the tests as
+// its executable.
+func bundle(t *testing.T, plist string) {
+	t.Helper()
+	contents := filepath.Join(t.TempDir(), "Matrix.app", "Contents")
+	if err := os.MkdirAll(filepath.Join(contents, "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if plist != "" {
+		if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(plist), 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	executable = func() (string, error) { return filepath.Join(contents, "MacOS", "matrix"), nil }
+	t.Cleanup(func() { executable = os.Executable })
+}
+
+const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Matrix</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.3.0</string>
+</dict>
+</plist>`
+
+func TestInfoOfARelease(t *testing.T) {
+	bundle(t, plist)
+	got := NewService("1.4.2").Info()
+	if got.Version != "1.4.2" || got.Build != "" || got.Go == "" || got.OS == "" || got.Arch == "" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestInfoOfADevelopmentBuild(t *testing.T) {
+	bundle(t, plist)
+	if got := NewService("dev").Info(); got.Version != "1.3.0" || got.Build != "dev" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestBundleVersionMissing(t *testing.T) {
+	bundle(t, "")
+	if got := bundleVersion(); got != "" {
+		t.Errorf("no Info.plist: got %q", got)
+	}
+	bundle(t, "<plist><dict></dict></plist>")
+	if got := bundleVersion(); got != "" {
+		t.Errorf("no version in Info.plist: got %q", got)
+	}
+	executable = func() (string, error) { return "", errors.New("unknown") }
+	if got := bundleVersion(); got != "" {
+		t.Errorf("no executable: got %q", got)
 	}
 }

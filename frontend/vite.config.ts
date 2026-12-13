@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import wails from "@wailsio/runtime/plugins/vite";
@@ -9,6 +9,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
+    // The About tab shows the app icon from build/.
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../build"] },
   },
   plugins: [react(), tailwindcss(), wails("./bindings")],
   worker: { format: "es" },

@@ -1,12 +1,12 @@
 // Runs against the real Monaco, to check that each file keeps its own text and cursor.
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FS, Git, Term, type FileDiff } from "../api";
+import { About, FS, Git, Term, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { diffKey, openDiff, useApp } from "../store";
+import { diffKey, openAbout, openDiff, useApp } from "../store";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { EditorArea } from "./EditorArea";
@@ -101,6 +101,32 @@ it.each([
   useApp.setState({ files: [], active: null, ...over });
   render(<EditorArea />);
   expect(screen.getByText(text)).toBeInTheDocument();
+});
+
+describe("About Matrix", () => {
+  it("shows its tab after the others, and closes it", async () => {
+    vi.mocked(About.Info).mockResolvedValue({ version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" });
+    render(<EditorArea />);
+    act(() => openAbout());
+    expect(await screen.findByText("Version 1.3.0")).toBeInTheDocument();
+    // A build that doesn't know its Wails version leaves the line out.
+    expect(screen.queryByText("Wails")).not.toBeInTheDocument();
+    expect(screen.getByText("macOS 27.2 (Intel)")).toBeInTheDocument();
+    const tabs = screen.getByText("About Matrix").closest("div")!.parentElement!;
+    expect(tabs.lastElementChild).toHaveTextContent("About Matrix");
+    await userEvent.click(within(tabs.lastElementChild as HTMLElement).getByTitle("Close (⌘W)"));
+    expect(screen.queryByText("About Matrix")).not.toBeInTheDocument();
+    expect(useApp.getState()).toMatchObject({ aboutOpen: false, active: b });
+  });
+
+  it("is the only tab when nothing else is open", () => {
+    useApp.setState({ files: [], active: null });
+    render(<EditorArea />);
+    expect(screen.getByText("Select a file to edit")).toBeInTheDocument();
+    act(() => openAbout());
+    expect(screen.queryByText("Select a file to edit")).not.toBeInTheDocument();
+    expect(screen.getByText("About Matrix")).toBeInTheDocument();
+  });
 });
 
 describe("diffs", () => {

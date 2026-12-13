@@ -27,10 +27,16 @@ var version = "dev"
 // versions make it slightly lower, which leaves the buttons less than a pixel off.
 const titleBarHeight = 40
 
-// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
-const EventCheckForUpdates = "menu:check-updates"
+// Events of the Matrix menu.
+const (
+	// EventAbout is sent to the window that shows About Matrix.
+	EventAbout = "menu:about"
+	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
+	EventCheckForUpdates = "menu:check-updates"
+)
 
 func init() {
+	application.RegisterEvent[string](EventAbout)
 	application.RegisterEvent[string](EventCheckForUpdates)
 }
 
@@ -69,6 +75,7 @@ func main() {
 			application.NewService(updates),
 			application.NewService(windows),
 			application.NewService(menus),
+			application.NewService(about.NewService(version)),
 		},
 		// Windows with unsaved files are asked first, one by one.
 		ShouldQuit: windows.ShouldQuit,
@@ -160,9 +167,22 @@ func appMenu(app *application.App, menus *menu.Service, openWindow func()) *appl
 	root := application.NewMenu()
 
 	appSub := root.AddSubmenu("Matrix")
+	// Opens a tab in the window in front. With none in front, as when all are minimized,
+	// one of them is brought back to show it.
 	appSub.Add("About Matrix").OnClick(func(*application.Context) {
-		appVersion, build := about.Versions(version)
-		showAboutPanel(appVersion, build, about.Current().Credits())
+		w := app.Window.Current()
+		if w == nil {
+			for _, other := range app.Window.GetAll() {
+				w = other
+				break
+			}
+			if w == nil {
+				return
+			}
+			w.Show()
+			w.Focus()
+		}
+		window.Emit(w, EventAbout, "")
 	})
 	appSub.Add("Check for Updates…").OnClick(func(*application.Context) {
 		// Only the window in front reports the result; with none, every window does.
