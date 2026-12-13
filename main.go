@@ -12,6 +12,7 @@ import (
 	"github.com/vaclovas2020/matrix/internal/terminal"
 	"github.com/vaclovas2020/matrix/internal/update"
 	"github.com/vaclovas2020/matrix/internal/window"
+	"github.com/vaclovas2020/matrix/internal/winstate"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -60,6 +61,7 @@ func main() {
 	windows := window.NewService()
 	updates := update.NewService(version)
 	files := remotefs.NewService(reg)
+	layout := openLayout()
 	menus := menu.NewService(func() []string {
 		var aliases []string
 		for _, h := range ssh.ListHosts() {
@@ -91,6 +93,11 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		OnShutdown: func() {
+			if err := layout.Flush(); err != nil {
+				log.Printf("saving the window state: %v", err)
+			}
+		},
 	})
 
 	if err := updates.Attach(app); err != nil {
@@ -98,27 +105,36 @@ func main() {
 	}
 	windows.SetQuit(app.Quit)
 	owners := []windowOwner{ssh, terms}
-	openWindow := func() { newWindow(app, newWindowURL, windows, owners) }
+	open := func(url string) { newWindow(app, url, windows, owners, layout) }
+	openWindow := func() { open(newWindowURL) }
 	app.Menu.Set(appMenu(app, menus, openWindow))
 	// Picks up edits to ~/.ssh/config made while Matrix was in the background.
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		menus.RefreshHosts()
 	})
-	installDockMenu(openWindow, menus.Recent, func(key string) {
-		newWindow(app, menu.WindowURL(key), windows, owners)
-	})
-	newWindow(app, "/", windows, owners)
+	installDockMenu(openWindow, menus.Recent, func(key string) { open(menu.WindowURL(key)) })
+	open("/")
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
+// openLayout reads the window state saved when Matrix last ran.
+func openLayout() *winstate.Store {
+	path, err := winstate.DefaultPath()
+	if err != nil {
+		log.Printf("window state not remembered: %v", err)
+	}
+	return winstate.Open(path)
+}
+
 // newWindow opens an editor window loading url. A window opened while another is in
-// front gets its size and sits a little below and right of it. A window with unsaved
-// files asks before it closes. When it closes, the terminals and SSH connections it
-// opened close too.
-func newWindow(app *application.App, url string, windows *window.Service, owners []windowOwner) {
+// front gets its size and sits a little below and right of it; otherwise it opens as the
+// window the user last worked in was left: its size and place, maximised or full screen.
+// A window with unsaved files asks before it closes. When it closes, the terminals and
+// SSH connections it opened close too.
+func newWindow(app *application.App, url string, windows *window.Service, owners []windowOwner, layout *winstate.Store) {
 	opts := application.WebviewWindowOptions{
 		Title:     "Matrix",
 		Width:     1400,
@@ -146,6 +162,7 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 		// Files from Finder can be dropped on the folders of the file tree.
 		EnableFileDrop: true,
 	}
+	restore := func(winstate.Tracked) {}
 	if front := app.Window.Current(); front != nil {
 		if screen, err := front.GetScreen(); err == nil && screen != nil {
 			x, y := front.RelativePosition()
@@ -154,9 +171,13 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 			opts.Screen = screen
 			opts.X, opts.Y = x+newWindowOffset, y+newWindowOffset
 		}
+	} else if st, ok := layout.Saved(); ok {
+		restore = winstate.Apply(&opts, st, screenBounds(app))
 	}
 	w := app.Window.NewWithOptions(opts)
 	windows.Add(w)
+	restore(w)
+	layout.Track(w)
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if windows.Closing(w.ID()) {
 			e.Cancel()
@@ -172,6 +193,15 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 			o.WindowClosed(w.ID())
 		}
 	})
+}
+
+// screenBounds returns where the screens are, in the coordinates of Window.Position.
+func screenBounds(app *application.App) []application.Rect {
+	var rects []application.Rect
+	for _, s := range app.Screen.GetAll() {
+		rects = append(rects, s.Bounds)
+	}
+	return rects
 }
 
 // showTab asks the window in front to open a tab, by sending it event. With none in
