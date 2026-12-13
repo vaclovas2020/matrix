@@ -143,8 +143,9 @@ export function fitSoon(id: string) {
 
 /**
  * Call once the shell has started. It started at the size create() returned, and resizes
- * made while it was starting failed, as it didn't exist yet (opening an SSH channel takes a
- * while, during which the tab gets laid out), so it's told the size the terminal has now.
+ * made while it was starting were dropped, as it didn't exist yet (opening an SSH channel
+ * takes a while, during which the tab gets laid out), so it's told the size the terminal has
+ * now.
  */
 export function started(id: string) {
   const inst = instances.get(id);
