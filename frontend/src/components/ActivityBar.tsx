@@ -14,10 +14,11 @@ const views: { view: SidebarView; icon: IconName; title: string }[] = [
  * The items of the Matrix menu in the menu bar, for the menu at the bottom of the bar.
  * null is a separator. Quitting asks about unsaved files, as ⌘Q does.
  */
-const appItems: ({ label: string; run: () => unknown } | null)[] = [
+const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } | null)[] => [
   { label: "About Matrix", run: () => openPage(ABOUT_KEY) },
   { label: "Release Notes…", run: () => openPage(CHANGELOG_KEY) },
-  { label: "Check for Updates…", run: () => checkForUpdates() },
+  // Restarts into an update that is ready, once the user agrees.
+  { label: updateReady ? "Restart to Update…" : "Check for Updates…", run: () => checkForUpdates() },
   null,
   { label: "Quit Matrix", run: () => Application.Quit() },
 ];
@@ -67,6 +68,7 @@ export function ActivityBar() {
 /** The menu button, and the Matrix menu it opens to its right. */
 function AppMenu({ button }: { button: string }) {
   const [open, setOpen] = useState(false);
+  const updateReady = useApp((s) => !!s.update.ready);
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
@@ -100,7 +102,7 @@ function AppMenu({ button }: { button: string }) {
             aria-label="Matrix"
             className="absolute bottom-1 left-full z-50 ml-1 min-w-48 rounded-md bg-panel-2 py-1 text-[13px] text-fg shadow-xl ring-1 ring-line"
           >
-            {appItems.map((item, i) =>
+            {appItems(updateReady).map((item, i) =>
               item ? (
                 <li key={item.label} role="none">
                   <button

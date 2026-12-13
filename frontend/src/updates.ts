@@ -22,15 +22,18 @@ export async function loadUpdateStatus() {
   }
 }
 
-/** "Check for Updates…" from the app menu. */
+/**
+ * "Check for Updates…" from the app menu, which says "Restart to Update…" once an update is
+ * ready: then it offers the restart, as the status bar's button does.
+ */
 export async function checkForUpdates() {
   const { update } = useApp.getState();
-  if (!update.enabled) {
-    toast(`Updates are turned off in development builds (version ${update.version || "dev"}).`);
-    return;
-  }
   if (update.ready) {
     void restartToUpdate();
+    return;
+  }
+  if (!update.enabled) {
+    toast(`Updates are turned off in development builds (version ${update.version || "dev"}).`);
     return;
   }
   if (update.busy) {

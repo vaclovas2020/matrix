@@ -59,6 +59,15 @@ it("opens the Matrix menu below the sidebar button", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+it("offers to restart once an update is ready", async () => {
+  useApp.setState((s) => ({ update: { ...s.update, ready: "1.6.0" } }));
+  render(<ActivityBar />);
+  await openMenu();
+  expect(items()).toEqual(["About Matrix", "Release Notes…", "Restart to Update…", "-", "Quit Matrix"]);
+  await userEvent.click(screen.getByRole("menuitem", { name: "Restart to Update…" }));
+  expect(checkForUpdates).toHaveBeenCalledOnce();
+});
+
 it("runs the item picked and closes", async () => {
   render(<ActivityBar />);
   const pick = async (label: string) => {
