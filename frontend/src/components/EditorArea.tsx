@@ -196,6 +196,7 @@ function PageTabButton({ page, active }: { page: Page; active: boolean }) {
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
+      <Icon name="fileInfo" data-icon="fileInfo" className="size-3.5" />
       <span className="truncate">{pageTitle(page)}</span>
       <button
         className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
@@ -221,6 +222,7 @@ function BlankTabButton({ tabKey, active }: { tabKey: string; active: boolean })
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
+      <Icon name="file" data-icon="file" className="size-3.5" />
       <span className="truncate">{BLANK_TITLE}</span>
       <button
         className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
