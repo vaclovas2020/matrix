@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as remotefs$0 from "../../../../vaclovas2020/matrix/internal/remotefs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as sshconn$0 from "../../../../vaclovas2020/matrix/internal/sshconn/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -15,6 +18,7 @@ import type * as terminal$0 from "../../../../vaclovas2020/matrix/internal/termi
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "files:dropped": remotefs$0.Drop;
             "menu:about": string;
             "menu:check-updates": string;
             "menu:clear-recent": string;

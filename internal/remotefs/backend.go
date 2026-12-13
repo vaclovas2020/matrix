@@ -26,6 +26,8 @@ type backend interface {
 	Rename(from, to string) error
 	// PosixRename moves from over to, replacing it if it exists.
 	PosixRename(from, to string) error
+	// Symlink makes p a symbolic link to target.
+	Symlink(target, p string) error
 }
 
 // sftpBackend is a remote host's filesystem.
@@ -51,6 +53,7 @@ func (localBackend) Chmod(p string, mode os.FileMode) error { return os.Chmod(p,
 func (localBackend) Remove(p string) error                  { return os.Remove(p) }
 func (localBackend) RemoveAll(p string) error               { return os.RemoveAll(p) }
 func (localBackend) Rename(from, to string) error           { return os.Rename(from, to) }
+func (localBackend) Symlink(target, p string) error         { return os.Symlink(target, p) }
 
 func (localBackend) ReadDir(p string) ([]os.FileInfo, error) {
 	entries, err := os.ReadDir(p)

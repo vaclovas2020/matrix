@@ -6,6 +6,7 @@ import { FS, Git, type Entry } from "../api";
 import { useGit } from "../git";
 import { useApp } from "../store";
 import { change, entry, gitStatus, openFileTab, remote } from "../test/fixtures";
+import { emit } from "../test/wails-runtime";
 import { Dialogs } from "./Chrome";
 import { FileTree, TREE_REFRESH_MS } from "./FileTree";
 
@@ -220,5 +221,97 @@ describe("while the tree is visible", () => {
     disk["/repo"] = [entry("/repo/src", true), entry("/repo/z.txt")];
     act(() => void window.dispatchEvent(new Event("focus")));
     expect(await screen.findByTitle("/repo/z.txt")).toBeInTheDocument();
+  });
+});
+
+describe("files dropped from Finder", () => {
+  const local = { id: "local", label: "This Mac", host: "", user: "", port: 0, home: "" };
+  const drop = (files: string[], dir: string) => act(() => emit("files:dropped", { files, dir }));
+  const toast = () => useApp.getState().toast;
+
+  it("can land on any folder: the one clicked, the one a file is in, or the open one below the rows", async () => {
+    const user = await show();
+    await user.click(screen.getByTitle("/repo/src"));
+    await screen.findByTitle("/repo/src/b.txt");
+    expect(screen.getByTitle("/repo/src")).toHaveAttribute("data-file-drop-target", "/repo/src");
+    expect(screen.getByTitle("/repo/src/b.txt")).toHaveAttribute("data-file-drop-target", "/repo/src");
+    expect(screen.getByTitle("/repo/a.txt")).toHaveAttribute("data-file-drop-target", "/repo");
+    expect(screen.getByTitle("/repo/a.txt").parentElement).toHaveAttribute("data-file-drop-target", "/repo");
+  });
+
+  it("copies them into the folder, and shows it open", async () => {
+    useApp.setState({ conn: local });
+    vi.mocked(FS.Import).mockImplementation((async () => {
+      disk["/repo/src"] = [...disk["/repo/src"], entry("/repo/src/x.png")];
+      return 2;
+    }) as unknown as typeof FS.Import);
+    await show();
+    await drop(["/Users/me/x.png", "/Users/me/y"], "/repo/src");
+    await vi.waitFor(() => expect(FS.Import).toHaveBeenCalled());
+    expect(FS.Import).toHaveBeenCalledWith("local", ["/Users/me/x.png", "/Users/me/y"], "/repo/src", false);
+    expect(await screen.findByTitle("/repo/src/x.png")).toBeInTheDocument();
+    expect(toast()).toMatchObject({ text: "Copied 2 items to src", error: false });
+    expect(Git.Status).toHaveBeenCalled();
+  });
+
+  it("uploads them to a remote host", async () => {
+    vi.mocked(FS.Import).mockImplementation((async () => {
+      expect(toast()?.text).toBe("Uploading 1 item to repo…");
+      return 1;
+    }) as unknown as typeof FS.Import);
+    await show();
+    await drop(["/Users/me/x.png"], "/repo");
+    await vi.waitFor(() => expect(toast()?.text).toBe("Uploaded 1 item to repo"));
+    expect(FS.Import).toHaveBeenCalledWith("c1", ["/Users/me/x.png"], "/repo", false);
+  });
+
+  it("asks before replacing what is there", async () => {
+    vi.mocked(FS.Import).mockResolvedValue(1);
+    vi.mocked(FS.ReadFile).mockResolvedValue({ path: "", content: "", mtime: 2, size: 0, binary: false, tooLarge: false });
+    useApp.setState({ files: [openFileTab("/repo/a.txt")] });
+    const user = await show();
+
+    await drop(["/Users/me/a.txt", "/Users/me/new.txt"], "/repo");
+    expect(await screen.findByText("Replace “a.txt”?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(FS.Import).not.toHaveBeenCalled();
+
+    await drop(["/Users/me/a.txt", "/Users/me/src"], "/repo");
+    expect(await screen.findByText("Replace 2 items?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await vi.waitFor(() => expect(FS.Import).toHaveBeenLastCalledWith("c1", ["/Users/me/a.txt", "/Users/me/src"], "/repo", false));
+
+    await drop(["/Users/me/a.txt"], "/repo");
+    await user.click(await screen.findByRole("button", { name: "Replace" }));
+    await vi.waitFor(() => expect(FS.Import).toHaveBeenLastCalledWith("c1", ["/Users/me/a.txt"], "/repo", true));
+    // The open file is read again.
+    await vi.waitFor(() => expect(FS.ReadFile).toHaveBeenCalledWith("c1", "/repo/a.txt"));
+  });
+
+  it("doesn't ask about a file dropped on the folder it is in", async () => {
+    useApp.setState({ conn: local });
+    await show();
+    await drop(["/repo/a.txt"], "/repo");
+    await vi.waitFor(() => expect(toast()?.text).toBe("Nothing was copied"));
+    expect(useApp.getState().dialog).toBeNull();
+  });
+
+  it("ignores drops outside the open folder, and without a connection", async () => {
+    await show();
+    await drop(["/Users/me/x"], "/elsewhere");
+    await drop([], "/repo");
+    act(() => useApp.setState({ conn: null }));
+    await drop(["/Users/me/x"], "/repo");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(FS.Import).not.toHaveBeenCalled();
+  });
+
+  it("says why it failed, and shows what was copied", async () => {
+    vi.mocked(FS.Import).mockRejectedValue(new Error("disk full"));
+    await show();
+    vi.mocked(FS.ListDir).mockClear();
+    await drop(["/Users/me/x"], "/repo/src");
+    await vi.waitFor(() => expect(toast()).toMatchObject({ text: "Could not copy to src: disk full", error: true }));
+    expect(FS.ListDir).toHaveBeenCalledWith("c1", "/repo/src");
   });
 });
