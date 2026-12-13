@@ -7,5 +7,5 @@ export {
 };
 
 export type {
-    EditState
+    MenuState
 } from "./models.js";

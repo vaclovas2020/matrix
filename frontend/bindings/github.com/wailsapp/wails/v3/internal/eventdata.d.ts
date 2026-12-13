@@ -24,9 +24,12 @@ declare module "@wailsio/runtime" {
             "menu:clear-recent": string;
             "menu:close-workspace": string;
             "menu:connect-host": string;
+            "menu:fetch": string;
             "menu:find": string;
             "menu:open-local": string;
             "menu:open-recent": string;
+            "menu:pull": string;
+            "menu:push": string;
             "menu:redo": string;
             "menu:release-notes": string;
             "menu:undo": string;

@@ -36,10 +36,14 @@ const (
 	EventReleaseNotes = "menu:release-notes"
 	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
 	EventCheckForUpdates = "menu:check-updates"
-	// Edit › Undo, Redo and Find/Replace are sent to the window in front.
-	EventUndo = "menu:undo"
-	EventRedo = "menu:redo"
-	EventFind = "menu:find"
+	// Edit › Undo, Redo and Find/Replace, and Git › Pull, Push and Fetch, are sent to the
+	// window in front.
+	EventUndo  = "menu:undo"
+	EventRedo  = "menu:redo"
+	EventFind  = "menu:find"
+	EventPull  = "menu:pull"
+	EventPush  = "menu:push"
+	EventFetch = "menu:fetch"
 )
 
 func init() {
@@ -49,6 +53,9 @@ func init() {
 	application.RegisterEvent[string](EventUndo)
 	application.RegisterEvent[string](EventRedo)
 	application.RegisterEvent[string](EventFind)
+	application.RegisterEvent[string](EventPull)
+	application.RegisterEvent[string](EventPush)
+	application.RegisterEvent[string](EventFetch)
 }
 
 // newWindowOffset is how far a new window sits below and right of the one in front, so
@@ -255,10 +262,11 @@ func showTab(app *application.App, event string) {
 	window.Emit(w, event, "")
 }
 
-// appMenu builds a minimal macOS menu. Undo, Redo and Find/Replace in the Edit menu are
-// not the standard items, which act on the webview and would miss Monaco's own undo
-// history and find: they ask the window in front, which acts on what has the focus there.
-// Select All is left out so ⌘A reaches Monaco and xterm.js.
+// appMenu builds a minimal macOS menu, with a Git menu for the workspace in front. Undo,
+// Redo and Find/Replace in the Edit menu are not the standard items, which act on the
+// webview and would miss Monaco's own undo history and find: they ask the window in
+// front, which acts on what has the focus there. Select All is left out so ⌘A reaches
+// Monaco and xterm.js.
 func appMenu(app *application.App, menus *menu.Service, windows *window.Service, openWindow func()) *application.Menu {
 	root := application.NewMenu()
 
@@ -312,14 +320,23 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	edit.AddRole(application.Paste)
 	edit.AddSeparator()
 	find := edit.Add("Find/Replace").SetAccelerator("CmdOrCtrl+F").OnClick(toFront(EventFind))
+
+	git := root.AddSubmenu("Git")
+	pull := git.Add("Pull").OnClick(toFront(EventPull))
+	push := git.Add("Push").OnClick(toFront(EventPush))
+	fetch := git.Add("Fetch").OnClick(toFront(EventFetch))
+
 	// Enabled when the window in front says it can carry them out.
-	showEdit := func(st window.EditState) {
+	show := func(st window.MenuState) {
 		undo.SetEnabled(st.Undo)
 		redo.SetEnabled(st.Redo)
 		find.SetEnabled(st.Find)
+		pull.SetEnabled(st.Pull)
+		push.SetEnabled(st.Push)
+		fetch.SetEnabled(st.Fetch)
 	}
-	showEdit(window.EditState{})
-	windows.SetEditMenu(showEdit)
+	show(window.MenuState{})
+	windows.SetMenu(show)
 
 	root.AddRole(application.WindowMenu)
 	return root

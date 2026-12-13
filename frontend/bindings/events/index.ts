@@ -39,6 +39,11 @@ export const MenuCloseWorkspace = "menu:close-workspace";
 export const MenuConnectHost = "menu:connect-host";
 
 /**
+ * Name of the custom event "menu:fetch".
+ */
+export const MenuFetch = "menu:fetch";
+
+/**
  * Name of the custom event "menu:find".
  */
 export const MenuFind = "menu:find";
@@ -52,6 +57,16 @@ export const MenuOpenLocal = "menu:open-local";
  * Name of the custom event "menu:open-recent".
  */
 export const MenuOpenRecent = "menu:open-recent";
+
+/**
+ * Name of the custom event "menu:pull".
+ */
+export const MenuPull = "menu:pull";
+
+/**
+ * Name of the custom event "menu:push".
+ */
+export const MenuPush = "menu:push";
 
 /**
  * Name of the custom event "menu:redo".

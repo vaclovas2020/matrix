@@ -47,6 +47,26 @@ describe("what can be done", () => {
     expect(git.canPullFrom(gitStatus({ upstream: "" }))).toBe(false);
     expect(git.canPullFrom(gitStatus({ operation: "merge" }))).toBe(false);
   });
+
+  it("offers Pull, Push and Fetch in the Git menu as the status bar does", () => {
+    expect(git.gitMenuState()).toEqual({ pull: true, push: false, fetch: true });
+    useGit.setState({ status: gitStatus({ ahead: 1 }) });
+    expect(git.gitMenuState()).toEqual({ pull: true, push: true, fetch: true });
+    useGit.setState({ status: gitStatus({ upstream: "", hasRemote: false }) });
+    expect(git.gitMenuState()).toEqual({ pull: false, push: false, fetch: false });
+  });
+
+  it.each([
+    ["while another command runs", () => useGit.setState({ busy: "commit" })],
+    ["when the status can't be read", () => useGit.setState({ error: "not a repository" })],
+    ["before the status is known", () => useGit.setState({ status: null })],
+    ["outside a repository", () => useGit.setState({ status: gitStatus({ repo: false }) })],
+    ["without a connection", () => useApp.setState({ conn: null })],
+  ])("offers nothing in the Git menu %s", (_name, arrange) => {
+    useGit.setState({ status: gitStatus({ ahead: 1 }) });
+    arrange();
+    expect(git.gitMenuState()).toEqual({ pull: false, push: false, fetch: false });
+  });
 });
 
 describe("refreshStatus", () => {

@@ -2,12 +2,9 @@
 // applies them to what has the focus there. Their shortcuts reach the menu only when the
 // page doesn't handle the key itself: Monaco handles ⌘Z, ⇧⌘Z and ⌘F, so the menu acts on
 // a picked item, and on a shortcut typed in a text field or with no editor focused.
-//
-// The window also tells Go which of them it can carry out now, so the menu enables only
-// those while the window is in front.
+// Which of them can act now is part of the window's menu state (see appmenu.ts).
 import { Events } from "@wailsio/runtime";
 import type * as Monaco from "monaco-editor";
-import { Windows } from "./api";
 import { monaco } from "./monaco-setup";
 
 type Editor = Monaco.editor.ICodeEditor;
@@ -80,44 +77,28 @@ export function editState() {
   };
 }
 
-/** What Go was told last, as JSON. */
-let reported = "";
-let pending = false;
-
-/** Tells Go the edit state, once what changes it has settled, if it changed. */
-export function reportEditState() {
-  if (pending) return;
-  pending = true;
-  setTimeout(() => {
-    pending = false;
-    const state = editState();
-    const json = JSON.stringify(state);
-    if (json === reported) return;
-    reported = json;
-    Windows.SetEditState(state).catch(() => {
-      // The backend isn't there; try again next time.
-      reported = "";
-    });
+/**
+ * Calls onChange whenever what editState returns may have changed: the focus moving, text
+ * changing in an editor or a field, an editor showing another file or going away.
+ */
+export function watchEdits(onChange: () => void) {
+  monaco.editor.onDidCreateEditor((ed) => {
+    ed.onDidFocusEditorWidget(onChange);
+    ed.onDidBlurEditorWidget(onChange);
+    ed.onDidChangeModel(onChange);
+    ed.onDidChangeModelContent(onChange);
+    ed.onDidDispose(onChange);
   });
+  for (const type of ["focusin", "focusout", "input"]) document.addEventListener(type, onChange, true);
 }
 
-// Follows which editor has the focus, from before the first one is made, and what each
-// can undo and redo.
+// Follows which editor had the focus last, from before the first one is made.
 monaco.editor.onDidCreateEditor((ed) => {
-  ed.onDidFocusEditorWidget(() => {
-    lastFocused = ed;
-    reportEditState();
-  });
-  ed.onDidBlurEditorWidget(reportEditState);
-  ed.onDidChangeModel(reportEditState);
-  ed.onDidChangeModelContent(reportEditState);
+  ed.onDidFocusEditorWidget(() => (lastFocused = ed));
   ed.onDidDispose(() => {
     if (lastFocused === ed) lastFocused = null;
-    reportEditState();
   });
 });
-// The focus moving between text fields, and typing in them.
-for (const type of ["focusin", "focusout", "input"]) document.addEventListener(type, reportEditState, true);
 
 Events.On("menu:undo", () => undoOrRedo("undo"));
 Events.On("menu:redo", () => undoOrRedo("redo"));

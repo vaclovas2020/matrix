@@ -49,6 +49,20 @@ export const canPullFrom = (st: GitStatus) => !st.operation && !!st.upstream;
 export const canPushTo = (st: GitStatus) =>
   !!st.branch && !!st.commit && (st.upstream ? st.ahead > 0 && st.behind === 0 : st.hasRemote);
 
+/**
+ * Which of Pull, Push and Fetch can run now, as the status bar's buttons offer them: in a
+ * repository whose status is known, while no other git command runs.
+ */
+export function gitMenuState() {
+  const { status, error, busy } = get();
+  const ready = !!useApp.getState().conn && !error && !busy && !!status?.repo;
+  return {
+    pull: ready && canPullFrom(status),
+    push: ready && canPushTo(status),
+    fetch: ready && status.hasRemote,
+  };
+}
+
 export async function refreshStatus() {
   const { conn, root } = useApp.getState();
   if (!conn || !root || get().busy) return;
