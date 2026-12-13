@@ -2,14 +2,18 @@ import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
 import {
+  BLANK_TITLE,
   canPreview,
+  closeBlank,
   closeDiff,
   closeFile,
   closePage,
   closeTerminal,
+  hasWorkspace,
   isClaudeTab,
   isEditable,
   moveTerminal,
+  openBlank,
   pageTitle,
   setMarkdownPreview,
   termKey,
@@ -20,6 +24,7 @@ import {
 } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { AboutView } from "./AboutView";
+import { BlankView } from "./BlankView";
 import { ChangelogView } from "./ChangelogView";
 import { DiffView, diffTitle } from "./DiffView";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -39,12 +44,15 @@ export function EditorArea() {
   const activeDiff = diffs.find((d) => d.key === active);
   const pages = useApp((s) => s.pages);
   const activePage = pages.find((p) => p === active);
+  const blanks = useApp((s) => s.blanks);
+  const activeBlank = blanks.find((k) => k === active);
+  const workspace = useApp(hasWorkspace);
   const previewable = useApp((s) => canPreview(s));
   const previewing = useApp((s) => s.markdownPreview) && previewable;
 
   return (
     <div className="relative flex h-full flex-col bg-app">
-      {files.length + diffs.length + terms.length + pages.length > 0 ? (
+      {files.length + diffs.length + terms.length + pages.length + blanks.length > 0 || workspace ? (
         <div className="flex h-9 shrink-0 overflow-x-auto bg-panel [&::-webkit-scrollbar]:h-1">
           {files.map((f) => {
             const isActive = f.path === active;
@@ -85,6 +93,20 @@ export function EditorArea() {
           {pages.map((p) => (
             <PageTabButton key={p} page={p} active={p === activePage} />
           ))}
+          {blanks.map((k) => (
+            <BlankTabButton key={k} tabKey={k} active={k === activeBlank} />
+          ))}
+          {workspace && (
+            <button
+              type="button"
+              title="New tab"
+              aria-label="New tab"
+              onClick={openBlank}
+              className="grid w-9 shrink-0 place-items-center text-fg-muted hover:bg-hover hover:text-fg"
+            >
+              <Icon name="plus" className="size-4" />
+            </button>
+          )}
           {previewable && <PreviewToggle previewing={previewing} />}
         </div>
       ) : null}
@@ -99,7 +121,8 @@ export function EditorArea() {
         {activeDiff && <DiffView tab={activeDiff} />}
         {activePage === "about" && <AboutView />}
         {activePage === "changelog" && <ChangelogView />}
-        {!activeFile && !activeTerm && !activeDiff && !activePage && <EmptyState />}
+        {activeBlank && <BlankView tabKey={activeBlank} />}
+        {!activeFile && !activeTerm && !activeDiff && !activePage && !activeBlank && <EmptyState />}
         {terms.map((t) => (
           <TerminalView key={t.id} id={t.id} visible={t === activeTerm} />
         ))}
@@ -178,6 +201,31 @@ function PageTabButton({ page, active }: { page: Page; active: boolean }) {
         onClick={(e) => {
           e.stopPropagation();
           closePage(page);
+        }}
+      >
+        <Icon name="close" className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** Tab of a blank tab, which offers what to open in it. */
+function BlankTabButton({ tabKey, active }: { tabKey: string; active: boolean }) {
+  return (
+    <div
+      onClick={() => useApp.setState({ active: tabKey })}
+      onAuxClick={(e) => e.button === 1 && closeBlank(tabKey)}
+      className={`group flex max-w-60 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-line pr-1.5 pl-3 ${
+        active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
+      }`}
+    >
+      <span className="truncate">{BLANK_TITLE}</span>
+      <button
+        className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}
+        title="Close (⌘W)"
+        onClick={(e) => {
+          e.stopPropagation();
+          closeBlank(tabKey);
         }}
       >
         <Icon name="close" className="size-3.5" />

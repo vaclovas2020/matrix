@@ -911,6 +911,58 @@ describe("About Matrix", () => {
   });
 });
 
+describe("blank tabs", () => {
+  it("open after the other tabs, each a new one, only while a folder is open", () => {
+    useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });
+    store.openPage(store.ABOUT_KEY);
+    store.openBlank();
+    store.openBlank();
+    const [first, second] = state().blanks;
+    expect(first).not.toBe(second);
+    expect(store.isBlank(first)).toBe(true);
+    expect(state().active).toBe(second);
+    expect(store.isBlank("/repo/x")).toBe(false);
+    expect(store.isBlank(null)).toBe(false);
+
+    for (const over of [{ root: null }, { conn: null }]) {
+      useApp.setState({ ...over, blanks: [], active: null });
+      store.openBlank();
+      expect(state()).toMatchObject({ blanks: [], active: null });
+    }
+  });
+
+  it("close with ⌘W, showing the tab before", () => {
+    useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });
+    store.openBlank();
+    store.openBlank();
+    const [first] = state().blanks;
+    store.closeActiveTab();
+    expect(state()).toMatchObject({ blanks: [first], active: first });
+    store.closeBlank(first);
+    expect(state()).toMatchObject({ blanks: [], active: "/repo/x" });
+  });
+
+  it("close when the workspace closes", async () => {
+    store.openBlank();
+    expect(await store.disconnect()).toBe(true);
+    expect(state()).toMatchObject({ blanks: [], active: null });
+  });
+
+  it.each([
+    ["shell", ""],
+    ["claude", "claude"],
+  ] as const)("become a %s in the main area, where the workspace is", async (what, command) => {
+    store.openBlank();
+    store.openBlank();
+    const [first, second] = state().blanks;
+    await store.openFromBlank(first, what);
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", connId: "c1", cwd: "/repo", command }));
+    const [term] = state().terms;
+    expect(term).toMatchObject({ place: "editor", title: what === "claude" ? "claude" : "me@box" });
+    expect(state()).toMatchObject({ blanks: [second], active: store.termKey(term.id) });
+  });
+});
+
 describe("markdown preview", () => {
   afterEach(() => localStorage.removeItem(store.MARKDOWN_PREVIEW_KEY));
 
