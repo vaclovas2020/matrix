@@ -25,6 +25,23 @@ const paths = {
   trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9",
   diff: "M5 2.5v5M2.5 5h5M8.5 12.5h5M12 2.5l-8 11",
   save: "M3 2.5h8l2.5 2.5v8.5h-11zM5 2.5v3.5h5V2.5M5 13.5V9.5h6v4",
+  // Kinds of files, for the file tree.
+  fileCode: "M5 4.5L1.5 8 5 11.5M11 4.5L14.5 8 11 11.5M9.25 3L6.75 13",
+  fileData:
+    "M6 2.5h-.5A1.5 1.5 0 0 0 4 4v2.5L2.5 8 4 9.5V12a1.5 1.5 0 0 0 1.5 1.5H6M10 2.5h.5A1.5 1.5 0 0 1 12 4v2.5L13.5 8 12 9.5V12a1.5 1.5 0 0 1-1.5 1.5H10",
+  fileMarkdown: "M1.5 4h13v8h-13zM3.75 10V6l1.75 2 1.75-2v4M11 6v4M9.5 8.5L11 10l1.5-1.5",
+  fileImage: "M2 3h12v10H2zM2 11l3.5-3.5 3 3 2-2L14 12M10.5 5.75h.01",
+  fileText: "M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 10.5h4",
+  fileLock: "M3.5 7.5h9v6h-9zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2M8 10v1.5",
+  fileArchive: "M2.5 3h11v3h-11zM3.5 6v7.5h9V6M6.5 8.5h3",
+  fileDatabase:
+    "M3 4c0-.8 2.2-1.5 5-1.5s5 .7 5 1.5-2.2 1.5-5 1.5S3 4.8 3 4zM3 4v8c0 .8 2.2 1.5 5 1.5s5-.7 5-1.5V4M3 8c0 .8 2.2 1.5 5 1.5S13 8.8 13 8",
+  fileSettings: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11M5.5 3v3M10.5 6.5v3M7 10v3",
+  fileStyle: "M6.5 2.5l-1.5 11M11 2.5l-1.5 11M3 6h10.5M2.5 10H13",
+  fileKey: "M10 2.5a3.5 3.5 0 1 1-1.4 6.7L4 13.5H2.5V12l4.6-4.6A3.5 3.5 0 0 1 10 2.5zM10.75 5.25h.01",
+  fileMedia: "M2 3h12v10H2zM6.5 5.5v5l4-2.5z",
+  fileFont: "M3.5 13L8 3l4.5 10M5.3 9.5h5.4",
+  fileInfo: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 7.25v4M8 4.75h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

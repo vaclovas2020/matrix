@@ -61,6 +61,18 @@ it("reloads the open folders on refresh", async () => {
   expect(screen.queryByTitle("/repo/src/b.txt")).not.toBeInTheDocument();
 });
 
+it("shows what kind of file each one is", async () => {
+  disk["/repo"].push(entry("/repo/main.go"), entry("/repo/README.md"));
+  await show();
+  const kind = (path: string) => screen.getByTitle(path).querySelector("[data-icon]");
+  expect(kind("/repo/main.go")).toHaveAttribute("data-icon", "fileCode");
+  expect(kind("/repo/main.go")).toHaveClass("text-cyan-600");
+  expect(kind("/repo/README.md")).toHaveAttribute("data-icon", "fileInfo");
+  expect(kind("/repo/a.txt")).toHaveAttribute("data-icon", "fileText");
+  // Folders keep theirs.
+  expect(kind("/repo/src")).toBeNull();
+});
+
 it("dims what git ignores, with everything in an ignored folder", async () => {
   useGit.setState({ status: gitStatus({ ignored: ["src"] }) });
   const user = await show();

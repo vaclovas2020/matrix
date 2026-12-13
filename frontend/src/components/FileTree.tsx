@@ -4,6 +4,7 @@ import { FS, basename, dirname, errMsg, isInside, joinPath, type Drop, type Entr
 import { refreshStatus, useGit } from "../git";
 import { confirmDialog, fileDeleted, fileRenamed, isLocal, openFile, promptText, syncOpenFiles, toast, useApp } from "../store";
 import { fileCode } from "./fileCodes";
+import { fileIcon } from "./fileIcons";
 import { Icon } from "./ui";
 
 /** How often the open folders are listed again while the tree is visible, to show what other programs changed. */
@@ -337,7 +338,11 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
             ) : (
               <span className="w-3.5 shrink-0" />
             )}
-            <Icon name={entry.isDir ? "folder" : "file"} className={`size-4 ${entry.isDir ? "text-sky-500" : "text-fg-muted"} ${dimmed}`} />
+            {entry.isDir ? (
+              <Icon name="folder" className={`size-4 text-sky-500 ${dimmed}`} />
+            ) : (
+              <FileKindIcon name={entry.name} dimmed={dimmed} />
+            )}
             <span className={`truncate ${entry.isSymlink ? "italic" : ""} ${mark?.color ?? ""} ${dimmed}`}>{entry.name}</span>
             <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 text-[11px]">
               {entry.isDir && loading.has(entry.path) && <span className="text-fg-muted">…</span>}
@@ -358,6 +363,11 @@ export function FileTree({ refreshKey }: { refreshKey: number }) {
       {menu && <ContextMenu menu={menu} onAction={act} onClose={() => setMenu(null)} />}
     </div>
   );
+}
+
+function FileKindIcon({ name, dimmed }: { name: string; dimmed: string }) {
+  const { icon, color } = fileIcon(name);
+  return <Icon name={icon} data-icon={icon} className={`size-4 ${color} ${dimmed}`} />;
 }
 
 function ContextMenu({ menu, onAction, onClose }: { menu: Menu; onAction: (a: string, e: Entry | null) => void; onClose: () => void }) {
