@@ -1,4 +1,7 @@
-import { selectSidebarView, toggleSidebar, useApp, type SidebarView } from "../store";
+import { Application } from "@wailsio/runtime";
+import { useEffect, useState } from "react";
+import { ABOUT_KEY, CHANGELOG_KEY, openPage, selectSidebarView, toggleSidebar, useApp, type SidebarView } from "../store";
+import { checkForUpdates } from "../updates";
 import { Icon, type IconName } from "./ui";
 
 const views: { view: SidebarView; icon: IconName; title: string }[] = [
@@ -7,7 +10,22 @@ const views: { view: SidebarView; icon: IconName; title: string }[] = [
   { view: "claude", icon: "sparkle", title: "Claude" },
 ];
 
-/** Icon menu at the left edge: picks what the sidebar shows, and hides it. */
+/**
+ * The items of the Matrix menu in the menu bar, for the menu at the bottom of the bar.
+ * null is a separator. Quitting asks about unsaved files, as ⌘Q does.
+ */
+const appItems: ({ label: string; run: () => unknown } | null)[] = [
+  { label: "About Matrix", run: () => openPage(ABOUT_KEY) },
+  { label: "Release Notes…", run: () => openPage(CHANGELOG_KEY) },
+  { label: "Check for Updates…", run: () => checkForUpdates() },
+  null,
+  { label: "Quit Matrix", run: () => Application.Quit() },
+];
+
+/**
+ * Icon menu at the left edge: picks what the sidebar shows, hides it, and opens the
+ * Matrix menu.
+ */
 export function ActivityBar() {
   const view = useApp((s) => s.sidebarView);
   const open = useApp((s) => s.sidebarOpen);
@@ -41,6 +59,69 @@ export function ActivityBar() {
       >
         <Icon name="sidebar" className="size-5" />
       </button>
+      <AppMenu button={button} />
     </nav>
+  );
+}
+
+/** The menu button, and the Matrix menu it opens to its right. */
+function AppMenu({ button }: { button: string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [open]);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        title="Menu"
+        aria-label="Menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`${button} ${open ? "text-fg" : "text-fg-muted"}`}
+      >
+        <Icon name="menu" className="size-5" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <ul
+            role="menu"
+            aria-label="Matrix"
+            className="absolute bottom-1 left-full z-50 ml-1 min-w-48 rounded-md bg-panel-2 py-1 text-[13px] text-fg shadow-xl ring-1 ring-line"
+          >
+            {appItems.map((item, i) =>
+              item ? (
+                <li key={item.label} role="none">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full px-3 py-1 text-left hover:bg-accent hover:text-white"
+                    onClick={() => {
+                      setOpen(false);
+                      void item.run();
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                </li>
+              ) : (
+                <li key={`sep${i}`} role="separator" className="my-1 h-px bg-line" />
+              ),
+            )}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }

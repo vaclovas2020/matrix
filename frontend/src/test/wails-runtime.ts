@@ -14,6 +14,7 @@ export const runtime = {
   },
   Clipboard: { SetText: vi.fn<(text: string) => Promise<void>>(async () => {}) },
   Browser: { OpenURL: vi.fn<(url: string) => Promise<void>>(async () => {}) },
+  Application: { Quit: vi.fn<() => Promise<void>>(async () => {}) },
   Window: { SetTitle: vi.fn<(title: string) => Promise<void>>(async () => {}) },
   // Used by the generated bindings while they load.
   Create: { Events: {} },
