@@ -1,6 +1,6 @@
 // Package menu fills the File menu's workspace items: Open File or Folder…, SSH Hosts from
 // ~/.ssh/config, Recent Workspaces, which the frontend keeps up to date, and Close
-// Workspace. Picking one tells the window in front.
+// Workspace. Picking one tells the window in front. It also adds the Help menu.
 package menu
 
 import (
