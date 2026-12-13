@@ -100,7 +100,17 @@ export interface DialogButton {
 }
 
 export type Dialog =
-  | { kind: "prompt"; title: string; label?: string; initial: string; secret?: boolean; resolve: (v: string | null) => void }
+  | {
+      kind: "prompt";
+      title: string;
+      label?: string;
+      initial: string;
+      secret?: boolean;
+      /** A checkbox below the field, and whether it starts ticked. */
+      option?: { label: string; checked: boolean };
+      /** The text, or null if cancelled, and whether the checkbox was ticked. */
+      resolve: (v: string | null, checked?: boolean) => void;
+    }
   | { kind: "confirm"; title: string; message: string; detail?: string; buttons: DialogButton[]; resolve: (id: string | null) => void };
 
 interface State {
@@ -220,6 +230,26 @@ export function toast(text: string, error = false) {
 export function promptText(title: string, initial = "", opts: { label?: string; secret?: boolean } = {}) {
   return new Promise<string | null>((resolve) =>
     set({ dialog: { kind: "prompt", title, initial, ...opts, resolve: (v) => (set({ dialog: null }), resolve(v)) } }),
+  );
+}
+
+/** Asks for text with a checkbox below the field. Resolves to both, or null if cancelled. */
+export function promptWithOption(
+  title: string,
+  option: { label: string; checked: boolean },
+  opts: { label?: string; secret?: boolean } = {},
+) {
+  return new Promise<{ value: string; checked: boolean } | null>((resolve) =>
+    set({
+      dialog: {
+        kind: "prompt",
+        title,
+        initial: "",
+        ...opts,
+        option,
+        resolve: (v, checked) => (set({ dialog: null }), resolve(v === null ? null : { value: v, checked: !!checked })),
+      },
+    }),
   );
 }
 

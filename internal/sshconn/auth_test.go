@@ -1,6 +1,7 @@
 package sshconn
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -117,13 +118,9 @@ func TestConnectWithEncryptedKey(t *testing.T) {
 	}
 }
 
-func TestConnectWithAgent(t *testing.T) {
-	home := isolateHome(t)
-	priv, pub, _ := newKey(t, "")
-	keyring := agent.NewKeyring()
-	if err := keyring.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
-		t.Fatal(err)
-	}
+// serveAgent runs keyring as the ssh-agent at SSH_AUTH_SOCK.
+func serveAgent(t *testing.T, keyring agent.Agent) {
+	t.Helper()
 	// A short folder: Unix socket paths are limited to about 100 bytes.
 	dir, err := os.MkdirTemp("", "agent")
 	if err != nil {
@@ -146,6 +143,16 @@ func TestConnectWithAgent(t *testing.T) {
 		}
 	}()
 	t.Setenv("SSH_AUTH_SOCK", sock)
+}
+
+func TestConnectWithAgent(t *testing.T) {
+	home := isolateHome(t)
+	priv, pub, _ := newKey(t, "")
+	keyring := agent.NewKeyring()
+	if err := keyring.Add(agent.AddedKey{PrivateKey: priv}); err != nil {
+		t.Fatal(err)
+	}
+	serveAgent(t, keyring)
 
 	srv := testsshd.StartWith(t, testsshd.Options{User: "alice", AuthorizedKeys: []ssh.PublicKey{pub}})
 	trust(t, home, srv)
@@ -155,13 +162,101 @@ func TestConnectWithAgent(t *testing.T) {
 	}
 }
 
+func TestRememberPassphraseWithAgent(t *testing.T) {
+	home := isolateHome(t)
+	_, pub, pemBytes := newKey(t, "open sesame")
+	keyPath := filepath.Join(home, "keys", "work")
+	writeFile(t, keyPath, string(pemBytes))
+	keyring := agent.NewKeyring()
+	serveAgent(t, keyring)
+	srv := testsshd.StartWith(t, testsshd.Options{User: "alice", AuthorizedKeys: []ssh.PublicKey{pub}})
+	trust(t, home, srv)
+	svc := newTestService(t)
+	req := ConnectRequest{Host: "127.0.0.1", Port: srv.Port, User: "alice", KeyPath: "~/keys/work", Passphrase: "open sesame"}
+	inAgent := func() []*agent.Key {
+		t.Helper()
+		keys, err := keyring.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+
+	// Not asked to remember it: the agent isn't given the key.
+	if res := svc.Connect(context.Background(), req); res.Connection == nil {
+		t.Fatalf("connect failed: %+v", res)
+	}
+	if keys := inAgent(); len(keys) != 0 {
+		t.Fatalf("agent has %d keys, want none", len(keys))
+	}
+
+	// A wrong passphrase gives the agent nothing either.
+	wrong := req
+	wrong.Passphrase, wrong.RememberPassphrase = "wrong", true
+	if res := svc.Connect(context.Background(), wrong); res.Connection != nil {
+		t.Fatalf("connected with a wrong passphrase: %+v", res)
+	}
+	if keys := inAgent(); len(keys) != 0 {
+		t.Fatalf("agent has %d keys after a wrong passphrase, want none", len(keys))
+	}
+
+	req.RememberPassphrase = true
+	if res := svc.Connect(context.Background(), req); res.Connection == nil {
+		t.Fatalf("connect failed: %+v", res)
+	}
+	keys := inAgent()
+	if len(keys) != 1 || keys[0].Comment != keyPath || !bytes.Equal(keys[0].Blob, pub.Marshal()) {
+		t.Fatalf("agent has %v, want the key from %s", keys, keyPath)
+	}
+
+	// Next time the agent's key is used, without asking for the passphrase.
+	req.Passphrase, req.RememberPassphrase = "", false
+	if res := svc.Connect(context.Background(), req); res.Connection == nil {
+		t.Fatalf("connect with the remembered key failed: %+v", res)
+	}
+}
+
+func TestRememberKeysWithoutAnAgent(t *testing.T) {
+	priv, _, _ := newKey(t, "")
+	keys := []agent.AddedKey{{PrivateKey: priv, Comment: "k"}}
+	rememberKeys(nil) // nothing to remember
+	for _, sock := range []string{"", filepath.Join(t.TempDir(), "gone")} {
+		t.Setenv("SSH_AUTH_SOCK", sock)
+		rememberKeys(keys) // only logged
+	}
+	// An agent that refuses the key.
+	keyring := agent.NewKeyring()
+	if err := keyring.Lock([]byte("locked")); err != nil {
+		t.Fatal(err)
+	}
+	serveAgent(t, keyring)
+	rememberKeys(keys)
+	if list, _ := keyring.List(); len(list) != 0 {
+		t.Fatalf("a locked agent took %d keys", len(list))
+	}
+}
+
+func TestUnlockKey(t *testing.T) {
+	_, _, pemBytes := newKey(t, "pw")
+	if _, _, err := unlockKey(pemBytes, ""); err == nil {
+		t.Error("unlocked without a passphrase")
+	}
+	if _, _, err := unlockKey(pemBytes, "nope"); err == nil {
+		t.Error("unlocked with a wrong passphrase")
+	}
+	signer, key, err := unlockKey(pemBytes, "pw")
+	if err != nil || signer == nil || key == nil {
+		t.Fatalf("unlockKey = %v, %v, %v", signer, key, err)
+	}
+}
+
 func TestBuildAuthIgnoresMissingAgent(t *testing.T) {
 	isolateHome(t)
 	t.Setenv("SSH_AUTH_SOCK", filepath.Join(t.TempDir(), "gone"))
-	methods, need, closeFn := buildAuth(resolved{}, ConnectRequest{KeyPath: "/no/such/key"})
-	defer closeFn()
-	if len(methods) != 0 || need != "" {
-		t.Fatalf("got %d methods, need %q; want none", len(methods), need)
+	auth := buildAuth(resolved{}, ConnectRequest{KeyPath: "/no/such/key"})
+	defer auth.close()
+	if len(auth.methods) != 0 || auth.needPassphrase != "" {
+		t.Fatalf("got %d methods, need %q; want none", len(auth.methods), auth.needPassphrase)
 	}
 }
 

@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Term } from "../api";
-import { confirmDialog, promptText, toast, useApp } from "../store";
+import { confirmDialog, promptText, promptWithOption, toast, useApp } from "../store";
 import { openFileTab, remote, target, termTab } from "../test/fixtures";
 import * as terminals from "../terminals";
 import { Dialogs, StatusBar, TitleBar, Toast } from "./Chrome";
@@ -41,6 +41,30 @@ describe("Dialogs", () => {
   it("hides what is typed into a password prompt", async () => {
     await ask(() => promptText("Password", "", { secret: true }));
     expect(document.querySelector("input")).toHaveAttribute("type", "password");
+  });
+
+  it("shows a checkbox only when asked, and returns whether it was ticked", async () => {
+    const { answer, user } = await ask(() => promptWithOption("Passphrase", { label: "Remember it", checked: true }, { secret: true }));
+    const box = screen.getByRole("checkbox", { name: "Remember it" });
+    expect(box).toBeChecked();
+    await vi.waitFor(() => expect(document.querySelector("input[type=password]")).toHaveFocus());
+    await user.keyboard("phrase{Enter}");
+    expect(await answer).toEqual({ value: "phrase", checked: true });
+
+    let unticked!: Promise<{ value: string; checked: boolean } | null>;
+    await act(async () => void (unticked = promptWithOption("Passphrase", { label: "Remember it", checked: true })));
+    await user.click(screen.getByRole("checkbox", { name: "Remember it" }));
+    await user.click(screen.getByRole("button", { name: "OK" }));
+    expect(await unticked).toEqual({ value: "", checked: false });
+
+    let cancelled!: Promise<{ value: string; checked: boolean } | null>;
+    await act(async () => void (cancelled = promptWithOption("Passphrase", { label: "Remember it", checked: false })));
+    expect(screen.getByRole("checkbox", { name: "Remember it" })).not.toBeChecked();
+    await user.keyboard("{Escape}");
+    expect(await cancelled).toBeNull();
+
+    await act(async () => void promptText("Name"));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("returns the clicked button, and null on Escape", async () => {

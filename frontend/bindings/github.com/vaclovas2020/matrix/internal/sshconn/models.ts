@@ -11,6 +11,12 @@ export interface ConnectRequest {
     "password": string;
     "keyPath": string;
     "passphrase": string;
+
+    /**
+     * RememberPassphrase hands the keys Passphrase unlocks to ssh-agent once the connection
+     * is made, so they aren't asked for again while the agent runs: until logout on macOS.
+     */
+    "rememberPassphrase": boolean;
 }
 
 /**

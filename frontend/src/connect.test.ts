@@ -18,17 +18,19 @@ const result = (over: Partial<ConnectResult>): ConnectResult => ({
 const connected = result({ connection: remote });
 
 /** Requests sent to Go so far. The same object is reused, so copy it at the time of the call. */
-let sent: { password: string; passphrase: string }[];
+type Sent = { password: string; passphrase: string; rememberPassphrase: boolean };
+let sent: Sent[];
 function replies(...results: ConnectResult[]) {
-  vi.mocked(SSH.Connect).mockImplementation((async (req: { password: string; passphrase: string }) => {
-    sent.push({ password: req.password, passphrase: req.passphrase });
+  vi.mocked(SSH.Connect).mockImplementation((async (req: Sent) => {
+    sent.push({ password: req.password, passphrase: req.passphrase, rememberPassphrase: req.rememberPassphrase });
     return results.shift();
   }) as unknown as typeof SSH.Connect);
 }
 
-async function answer(value: string | null): Promise<Dialog> {
+/** Answers the open prompt, with its checkbox ticked or not if it has one. */
+async function answer(value: string | null, checked?: boolean): Promise<Dialog> {
   const dialog = await vi.waitUntil(() => useApp.getState().dialog);
-  dialog.resolve(value);
+  dialog.resolve(value, checked);
   return dialog;
 }
 
@@ -47,14 +49,36 @@ describe("connect", () => {
   it("asks for a key passphrase, then a password", async () => {
     replies(result({ needPassphrase: "/home/me/.ssh/id_ed25519" }), result({ needPassword: true }), connected);
     const connecting = connect(target);
-    expect(await answer("phrase")).toMatchObject({ title: "Passphrase for id_ed25519", secret: true });
-    expect(await answer("secret")).toMatchObject({ title: "Password for me@box", secret: true });
+    expect(await answer("phrase", true)).toMatchObject({
+      title: "Passphrase for id_ed25519",
+      secret: true,
+      option: { label: "Remember passphrase with ssh-agent", checked: true },
+    });
+    const password = await answer("secret");
+    expect(password).toMatchObject({ title: "Password for me@box", secret: true });
+    expect(password).not.toHaveProperty("option");
     expect(await connecting).toBe(remote);
     expect(sent).toEqual([
-      { password: "", passphrase: "" },
-      { password: "", passphrase: "phrase" },
-      { password: "secret", passphrase: "phrase" },
+      { password: "", passphrase: "", rememberPassphrase: false },
+      { password: "", passphrase: "phrase", rememberPassphrase: true },
+      { password: "secret", passphrase: "phrase", rememberPassphrase: true },
     ]);
+  });
+
+  it("leaves the passphrase out of ssh-agent when the box is unticked", async () => {
+    replies(result({ needPassphrase: "/home/me/.ssh/id_ed25519" }), connected);
+    const connecting = connect(target);
+    await answer("phrase", false);
+    expect(await connecting).toBe(remote);
+    expect(sent[1]).toEqual({ password: "", passphrase: "phrase", rememberPassphrase: false });
+  });
+
+  it("gives up quietly when the passphrase prompt is cancelled", async () => {
+    replies(result({ needPassphrase: "/home/me/.ssh/id_ed25519" }));
+    const connecting = connect(target);
+    await answer(null);
+    expect(await connecting).toBeNull();
+    expect(sent).toHaveLength(1);
   });
 
   it("gives up quietly when the prompt is cancelled", async () => {
