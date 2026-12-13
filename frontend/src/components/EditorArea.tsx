@@ -1,11 +1,27 @@
 import { useEffect, useRef } from "react";
 import { monaco } from "../monaco-setup";
 import * as buffers from "../buffers";
-import { ABOUT_KEY, closeAbout, closeDiff, closeFile, closeTerminal, isClaudeTab, isEditable, moveTerminal, termKey, useApp, type DiffTab, type TermTab } from "../store";
+import {
+  ABOUT_KEY,
+  canPreview,
+  closeAbout,
+  closeDiff,
+  closeFile,
+  closeTerminal,
+  isClaudeTab,
+  isEditable,
+  moveTerminal,
+  setMarkdownPreview,
+  termKey,
+  useApp,
+  type DiffTab,
+  type TermTab,
+} from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { AboutView } from "./AboutView";
 import { DiffView, diffTitle } from "./DiffView";
 import { ImageView } from "./ImageView";
+import { MarkdownPreview } from "./MarkdownPreview";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
 import { Icon } from "./ui";
 
@@ -20,6 +36,8 @@ export function EditorArea() {
   const activeDiff = diffs.find((d) => d.key === active);
   const aboutOpen = useApp((s) => s.aboutOpen);
   const aboutActive = aboutOpen && active === ABOUT_KEY;
+  const previewable = useApp((s) => canPreview(s));
+  const previewing = useApp((s) => s.markdownPreview) && previewable;
 
   return (
     <div className="relative flex h-full flex-col bg-app">
@@ -61,10 +79,13 @@ export function EditorArea() {
             <TermTabButton key={t.id} tab={t} active={t === activeTerm} />
           ))}
           {aboutOpen && <AboutTabButton active={aboutActive} />}
+          {previewable && <PreviewToggle previewing={previewing} />}
         </div>
       ) : null}
       <div className="relative min-h-0 flex-1">
-        <CodeEditor path={activeFile && isEditable(activeFile) ? activeFile.path : null} />
+        {/* Without the editor's model in preview, so typing can't change text that isn't shown. */}
+        <CodeEditor path={activeFile && isEditable(activeFile) && !previewing ? activeFile.path : null} />
+        {previewing && <MarkdownPreview path={activeFile!.path} />}
         {activeFile?.image && <ImageView file={activeFile} />}
         {activeFile?.notice && (
           <div className="absolute inset-0 grid place-items-center bg-app text-fg-muted">{activeFile.notice}</div>
@@ -107,6 +128,27 @@ function DiffTabButton({ tab, active }: { tab: DiffTab; active: boolean }) {
       >
         <Icon name="close" className="size-3.5" />
       </button>
+    </div>
+  );
+}
+
+/** Switches a markdown file between its text and its preview, for every markdown file. */
+function PreviewToggle({ previewing }: { previewing: boolean }) {
+  const option = (label: string, preview: boolean) => (
+    <button
+      type="button"
+      aria-pressed={previewing === preview}
+      title={`Show ${preview ? "Preview" : "Code"} (⇧⌘V)`}
+      onClick={() => setMarkdownPreview(preview)}
+      className={`rounded px-2 py-0.5 text-[12px] ${previewing === preview ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"}`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-0.5 bg-panel px-2">
+      {option("Code", false)}
+      {option("Preview", true)}
     </div>
   );
 }

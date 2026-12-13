@@ -103,6 +103,41 @@ it.each([
   expect(screen.getByText(text)).toBeInTheDocument();
 });
 
+describe("markdown", () => {
+  const md = "/repo/README.md";
+
+  beforeEach(() => {
+    localStorage.removeItem("matrix.markdownPreview");
+    buffers.create(md, "# Read me\n\nHello", () => {});
+    useApp.setState({ files: [openFileTab(md), openFileTab(a)], active: md, markdownPreview: false });
+  });
+
+  it("switches between the text and the preview, without the editor in preview", async () => {
+    const user = userEvent.setup();
+    render(<EditorArea />);
+    expect(editor().getValue()).toBe("# Read me\n\nHello");
+    expect(screen.getByRole("button", { name: "Code" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.getByRole("heading", { name: "Read me" })).toBeInTheDocument();
+    expect(editor().getModel()).toBeNull();
+    expect(localStorage.getItem("matrix.markdownPreview")).toBe("1");
+
+    await user.click(screen.getByRole("button", { name: "Code" }));
+    expect(screen.queryByRole("heading", { name: "Read me" })).not.toBeInTheDocument();
+    expect(editor().getValue()).toBe("# Read me\n\nHello");
+  });
+
+  it("keeps the choice for other markdown files, and shows other files as text", async () => {
+    useApp.setState({ markdownPreview: true });
+    render(<EditorArea />);
+    expect(screen.getByRole("heading", { name: "Read me" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("a.txt"));
+    expect(editor().getValue()).toBe("first\nfile");
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+  });
+});
+
 describe("images", () => {
   it("shows an image in place of the editor", () => {
     useApp.setState({ files: [openFileTab("/repo/logo.png", { image: { size: 10 } }), openFileTab(a)], active: "/repo/logo.png" });

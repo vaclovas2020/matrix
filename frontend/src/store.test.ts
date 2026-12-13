@@ -890,3 +890,33 @@ describe("About Matrix", () => {
     expect(state()).toMatchObject({ aboutOpen: false, active: null });
   });
 });
+
+describe("markdown preview", () => {
+  afterEach(() => localStorage.removeItem(store.MARKDOWN_PREVIEW_KEY));
+
+  it("is for the markdown file in front", () => {
+    useApp.setState({ files: [openFileTab("/repo/a.md"), openFileTab("/repo/b.txt"), openFileTab("/repo/c.md", { notice: "binary" })] });
+    for (const [active, want] of [
+      ["/repo/a.md", true],
+      ["/repo/b.txt", false],
+      ["/repo/c.md", false],
+      [null, false],
+    ] as const) {
+      useApp.setState({ active });
+      expect([active, store.canPreview()]).toEqual([active, want]);
+    }
+  });
+
+  it("is remembered for every window, and followed when another window changes it", () => {
+    useApp.setState({ files: [openFileTab("/repo/a.md")], active: "/repo/a.md" });
+    store.toggleMarkdownPreview();
+    expect(state().markdownPreview).toBe(true);
+    expect(localStorage.getItem(store.MARKDOWN_PREVIEW_KEY)).toBe("1");
+    window.dispatchEvent(new StorageEvent("storage", { key: store.MARKDOWN_PREVIEW_KEY, newValue: "0" }));
+    expect(state().markdownPreview).toBe(false);
+    // Only from a markdown file.
+    useApp.setState({ active: null });
+    store.toggleMarkdownPreview();
+    expect(state().markdownPreview).toBe(false);
+  });
+});
