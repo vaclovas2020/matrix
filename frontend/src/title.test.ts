@@ -25,7 +25,8 @@ it("names the tab in front and where the workspace is", () => {
   expect(title({ conn: remote, target, root: "/srv/app", terms: [termTab("t1", { title: "claude", place: "editor" })], active: "term:t1" })).toBe(
     "claude — me@box:/srv/app — Matrix",
   );
-  expect(title({ conn: local, root: "/Users/me/notes", aboutOpen: true, active: "about" })).toBe("About Matrix — /Users/me/notes — Matrix");
+  expect(title({ conn: local, root: "/Users/me/notes", pages: ["about"], active: "about" })).toBe("About Matrix — /Users/me/notes — Matrix");
+  expect(title({ pages: ["changelog"], active: "changelog" })).toBe("Release Notes — Matrix");
   // The connection dropped: the host is still named.
   expect(title({ target, root: "/srv/app" })).toBe("box:/srv/app — Matrix");
 });

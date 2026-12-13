@@ -31,12 +31,15 @@ const titleBarHeight = 40
 const (
 	// EventAbout is sent to the window that shows About Matrix.
 	EventAbout = "menu:about"
+	// EventReleaseNotes is sent to the window that shows the release notes.
+	EventReleaseNotes = "menu:release-notes"
 	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
 	EventCheckForUpdates = "menu:check-updates"
 )
 
 func init() {
 	application.RegisterEvent[string](EventAbout)
+	application.RegisterEvent[string](EventReleaseNotes)
 	application.RegisterEvent[string](EventCheckForUpdates)
 }
 
@@ -171,28 +174,35 @@ func newWindow(app *application.App, url string, windows *window.Service, owners
 	})
 }
 
+// showTab asks the window in front to open a tab, by sending it event. With none in
+// front, as when all are minimized, one of them is brought back to show it.
+func showTab(app *application.App, event string) {
+	w := app.Window.Current()
+	if w == nil {
+		for _, other := range app.Window.GetAll() {
+			w = other
+			break
+		}
+		if w == nil {
+			return
+		}
+		w.Show()
+		w.Focus()
+	}
+	window.Emit(w, event, "")
+}
+
 // appMenu builds a minimal macOS menu. Undo/Redo/Select All are intentionally left out of
 // the Edit menu so those shortcuts reach Monaco and xterm.js instead of the webview.
 func appMenu(app *application.App, menus *menu.Service, openWindow func()) *application.Menu {
 	root := application.NewMenu()
 
 	appSub := root.AddSubmenu("Matrix")
-	// Opens a tab in the window in front. With none in front, as when all are minimized,
-	// one of them is brought back to show it.
 	appSub.Add("About Matrix").OnClick(func(*application.Context) {
-		w := app.Window.Current()
-		if w == nil {
-			for _, other := range app.Window.GetAll() {
-				w = other
-				break
-			}
-			if w == nil {
-				return
-			}
-			w.Show()
-			w.Focus()
-		}
-		window.Emit(w, EventAbout, "")
+		showTab(app, EventAbout)
+	})
+	appSub.Add("Release Notes…").OnClick(func(*application.Context) {
+		showTab(app, EventReleaseNotes)
 	})
 	appSub.Add("Check for Updates…").OnClick(func(*application.Context) {
 		// Only the window in front reports the result; with none, every window does.

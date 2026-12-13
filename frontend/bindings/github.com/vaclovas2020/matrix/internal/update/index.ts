@@ -7,5 +7,6 @@ export {
 };
 
 export type {
+    Release,
     Status
 } from "./models.js";

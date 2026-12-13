@@ -2,11 +2,11 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { About, FS, Git, Term, type FileDiff } from "../api";
+import { About, FS, Git, Term, Updates, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { diffKey, openAbout, openDiff, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, diffKey, openDiff, openPage, useApp } from "../store";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { EditorArea } from "./EditorArea";
@@ -162,7 +162,7 @@ describe("About Matrix", () => {
   it("shows its tab after the others, and closes it", async () => {
     vi.mocked(About.Info).mockResolvedValue({ version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" });
     render(<EditorArea />);
-    act(() => openAbout());
+    act(() => openPage(ABOUT_KEY));
     expect(await screen.findByText("Version 1.3.0")).toBeInTheDocument();
     // A build that doesn't know its Wails version leaves the line out.
     expect(screen.queryByText("Wails")).not.toBeInTheDocument();
@@ -171,14 +171,28 @@ describe("About Matrix", () => {
     expect(tabs.lastElementChild).toHaveTextContent("About Matrix");
     await userEvent.click(within(tabs.lastElementChild as HTMLElement).getByTitle("Close (⌘W)"));
     expect(screen.queryByText("About Matrix")).not.toBeInTheDocument();
-    expect(useApp.getState()).toMatchObject({ aboutOpen: false, active: b });
+    expect(useApp.getState()).toMatchObject({ pages: [], active: b });
+  });
+
+  it("sits next to the release notes, each with its own tab", async () => {
+    vi.mocked(Updates.Releases).mockResolvedValue([]);
+    render(<EditorArea />);
+    act(() => openPage(ABOUT_KEY));
+    act(() => openPage(CHANGELOG_KEY));
+    expect(await screen.findByText("No releases yet.")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("About Matrix"));
+    expect(useApp.getState().active).toBe(ABOUT_KEY);
+    expect(screen.queryByText("No releases yet.")).not.toBeInTheDocument();
+    // The tab, before the About page's own link to the release notes.
+    fireEvent(screen.getAllByText("Release Notes")[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(useApp.getState().pages).toEqual([ABOUT_KEY]);
   });
 
   it("is the only tab when nothing else is open", () => {
     useApp.setState({ files: [], active: null });
     render(<EditorArea />);
     expect(screen.getByText("Select a file to edit")).toBeInTheDocument();
-    act(() => openAbout());
+    act(() => openPage(ABOUT_KEY));
     expect(screen.queryByText("Select a file to edit")).not.toBeInTheDocument();
     expect(screen.getByText("About Matrix")).toBeInTheDocument();
   });

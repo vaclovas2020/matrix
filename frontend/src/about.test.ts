@@ -32,5 +32,5 @@ it("asks the backend once, and again after it failed", async () => {
 
 it("opens the tab from the menu", async () => {
   await emit("menu:about");
-  expect(useApp.getState()).toMatchObject({ aboutOpen: true, active: "about" });
+  expect(useApp.getState()).toMatchObject({ pages: ["about"], active: "about" });
 });

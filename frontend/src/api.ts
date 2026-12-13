@@ -13,7 +13,7 @@ export { Service as Git } from "../bindings/github.com/vaclovas2020/matrix/inter
 export type { Branch, Commit, CommitFile, DeletedBranch, DeletedTag, FileDiff, FileStatus, RemoteBranch, Status as GitStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
 export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";
 export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
-export type { Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
+export type { Release, Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/internal/window";
 export { Service as Menu } from "../bindings/github.com/vaclovas2020/matrix/internal/menu";
 export { Service as About } from "../bindings/github.com/vaclovas2020/matrix/internal/about";

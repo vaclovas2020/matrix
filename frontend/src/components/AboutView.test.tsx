@@ -36,11 +36,13 @@ it("copies the details", async () => {
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Copy Details" })).toBeInTheDocument(), { timeout: 2500 });
 });
 
-it("opens its links in the browser", async () => {
+it("opens its links in the browser, and the release notes in a tab", async () => {
   const user = userEvent.setup();
   render(<AboutView />);
-  await user.click(screen.getByRole("button", { name: "Releases" }));
-  expect(Browser.OpenURL).toHaveBeenCalledWith("https://github.com/vaclovas2020/matrix/releases");
+  await user.click(screen.getByRole("button", { name: "GitHub" }));
+  expect(Browser.OpenURL).toHaveBeenCalledWith("https://github.com/vaclovas2020/matrix");
+  await user.click(screen.getByRole("button", { name: "Release Notes" }));
+  expect(useApp.getState()).toMatchObject({ pages: ["changelog"], active: "changelog" });
 });
 
 it("checks for updates", async () => {

@@ -2,7 +2,7 @@
 // version and what the build was made with.
 import { Events } from "@wailsio/runtime";
 import { About, type AboutInfo } from "./api";
-import { openAbout } from "./store";
+import { ABOUT_KEY, openPage } from "./store";
 
 export const REPO_URL = "https://github.com/vaclovas2020/matrix";
 
@@ -24,4 +24,4 @@ export const versionLabel = (i: AboutInfo) => [i.version, i.build && (i.version 
 export const aboutText = (i: AboutInfo) =>
   [`Matrix ${versionLabel(i)}`, i.wails && `Wails ${i.wails}`, `Go ${i.go}`, `${i.os} (${i.arch})`].filter(Boolean).join("\n");
 
-Events.On("menu:about", () => openAbout());
+Events.On("menu:about", () => openPage(ABOUT_KEY));

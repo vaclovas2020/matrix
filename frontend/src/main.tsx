@@ -5,13 +5,15 @@ import "./monaco-setup";
 import { restoreWorkspace } from "./connect"; // also registers backend event handlers
 import "./closing"; // asks before a window with unsaved files closes
 import "./about"; // Matrix › About Matrix
+import { greetNewVersion } from "./changelog"; // also Matrix › Release Notes…
 import "./menu"; // File › Recent Workspaces and Close Workspace
 import "./title"; // names the window after its workspace, for the Dock and Window menu
 import { loadUpdateStatus } from "./updates";
+import { useApp } from "./store";
 import App from "./App";
 
-void loadUpdateStatus();
-void restoreWorkspace();
+// The release notes open after the workspace is back, so its tabs don't hide them.
+void Promise.all([loadUpdateStatus(), restoreWorkspace().catch(() => {})]).then(() => greetNewVersion(useApp.getState().update.version));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
