@@ -243,3 +243,42 @@ func TestLastUsed(t *testing.T) {
 		t.Fatalf("with no window open: %v", got)
 	}
 }
+
+func TestEditMenuShowsTheWindowInFront(t *testing.T) {
+	h, w := newHarness(t, 2)
+	var shown []EditState
+	h.svc.SetEditMenu(func(st EditState) { shown = append(shown, st) })
+	undo := EditState{Undo: true, Find: true}
+	find := EditState{Find: true}
+
+	h.svc.Focused(1)
+	h.svc.setEditState(1, undo)
+	h.svc.setEditState(1, undo) // unchanged: not shown again
+	h.svc.setEditState(2, find) // not in front
+	h.svc.setEditState(9, undo) // not a window
+	h.svc.Focused(2)
+	h.svc.Focused(2)
+	w[1].Close()
+	// The closed window's state is gone, and the window in front is gone with it.
+	h.svc.Focused(1)
+	want := []EditState{{}, undo, find, undo}
+	if len(shown) != len(want) {
+		t.Fatalf("shown %v, want %v", shown, want)
+	}
+	for i := range want {
+		if shown[i] != want[i] {
+			t.Fatalf("shown %v, want %v", shown, want)
+		}
+	}
+	if _, kept := h.svc.edit[2]; kept {
+		t.Error("kept the edit state of a closed window")
+	}
+}
+
+func TestSetEditStateWithoutWindow(t *testing.T) {
+	s := NewService()
+	s.SetEditState(context.Background(), EditState{Undo: true})
+	if len(s.edit) != 0 {
+		t.Errorf("edit = %v, want nothing", s.edit)
+	}
+}

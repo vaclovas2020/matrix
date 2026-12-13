@@ -36,12 +36,19 @@ const (
 	EventReleaseNotes = "menu:release-notes"
 	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
 	EventCheckForUpdates = "menu:check-updates"
+	// Edit › Undo, Redo and Find/Replace are sent to the window in front.
+	EventUndo = "menu:undo"
+	EventRedo = "menu:redo"
+	EventFind = "menu:find"
 )
 
 func init() {
 	application.RegisterEvent[string](EventAbout)
 	application.RegisterEvent[string](EventReleaseNotes)
 	application.RegisterEvent[string](EventCheckForUpdates)
+	application.RegisterEvent[string](EventUndo)
+	application.RegisterEvent[string](EventRedo)
+	application.RegisterEvent[string](EventFind)
 }
 
 // newWindowOffset is how far a new window sits below and right of the one in front, so
@@ -107,7 +114,7 @@ func main() {
 	owners := []windowOwner{ssh, terms}
 	open := func(url string) { newWindow(app, url, windows, owners, layout) }
 	openWindow := func() { open(newWindowURL) }
-	app.Menu.Set(appMenu(app, menus, openWindow))
+	app.Menu.Set(appMenu(app, menus, windows, openWindow))
 	// Picks up edits to ~/.ssh/config made while Matrix was in the background.
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		menus.RefreshHosts()
@@ -248,9 +255,11 @@ func showTab(app *application.App, event string) {
 	window.Emit(w, event, "")
 }
 
-// appMenu builds a minimal macOS menu. Undo/Redo/Select All are intentionally left out of
-// the Edit menu so those shortcuts reach Monaco and xterm.js instead of the webview.
-func appMenu(app *application.App, menus *menu.Service, openWindow func()) *application.Menu {
+// appMenu builds a minimal macOS menu. Undo, Redo and Find/Replace in the Edit menu are
+// not the standard items, which act on the webview and would miss Monaco's own undo
+// history and find: they ask the window in front, which acts on what has the focus there.
+// Select All is left out so ⌘A reaches Monaco and xterm.js.
+func appMenu(app *application.App, menus *menu.Service, windows *window.Service, openWindow func()) *application.Menu {
 	root := application.NewMenu()
 
 	appSub := root.AddSubmenu("Matrix")
@@ -286,10 +295,31 @@ func appMenu(app *application.App, menus *menu.Service, openWindow func()) *appl
 		}
 	})
 
+	// Only the window in front is told; with none, nobody is.
+	toFront := func(event string) func(*application.Context) {
+		return func(*application.Context) {
+			if w := app.Window.Current(); w != nil {
+				window.Emit(w, event, "")
+			}
+		}
+	}
 	edit := root.AddSubmenu("Edit")
+	undo := edit.Add("Undo").SetAccelerator("CmdOrCtrl+Z").OnClick(toFront(EventUndo))
+	redo := edit.Add("Redo").SetAccelerator("CmdOrCtrl+Shift+Z").OnClick(toFront(EventRedo))
+	edit.AddSeparator()
 	edit.AddRole(application.Cut)
 	edit.AddRole(application.Copy)
 	edit.AddRole(application.Paste)
+	edit.AddSeparator()
+	find := edit.Add("Find/Replace").SetAccelerator("CmdOrCtrl+F").OnClick(toFront(EventFind))
+	// Enabled when the window in front says it can carry them out.
+	showEdit := func(st window.EditState) {
+		undo.SetEnabled(st.Undo)
+		redo.SetEnabled(st.Redo)
+		find.SetEnabled(st.Find)
+	}
+	showEdit(window.EditState{})
+	windows.SetEditMenu(showEdit)
 
 	root.AddRole(application.WindowMenu)
 	return root

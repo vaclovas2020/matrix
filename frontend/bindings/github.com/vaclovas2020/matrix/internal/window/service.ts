@@ -12,12 +12,23 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * AnswerClose is the calling window's answer to EventCloseRequested: close it, or keep it
  * open, which also stops the app from quitting.
  */
 export function AnswerClose(closeIt: boolean): $CancellablePromise<void> {
     return $Call.ByID(2638543591, closeIt);
+}
+
+/**
+ * SetEditState records what the calling window can undo, redo and find now.
+ */
+export function SetEditState(state: $models.EditState): $CancellablePromise<void> {
+    return $Call.ByID(40784034, state);
 }
 
 /**
