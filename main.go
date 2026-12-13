@@ -34,7 +34,8 @@ const (
 	EventAbout = "menu:about"
 	// EventReleaseNotes is sent to the window that shows the release notes.
 	EventReleaseNotes = "menu:release-notes"
-	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu.
+	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu,
+	// or "Restart to Update…" once an update is ready.
 	EventCheckForUpdates = "menu:check-updates"
 	// Edit › Undo, Redo and Find/Replace, and Git › Pull, Push and Fetch, are sent to the
 	// window in front.
@@ -121,7 +122,7 @@ func main() {
 	owners := []windowOwner{ssh, terms}
 	open := func(url string) { newWindow(app, url, windows, owners, layout) }
 	openWindow := func() { open(newWindowURL) }
-	app.Menu.Set(appMenu(app, menus, windows, openWindow))
+	app.Menu.Set(appMenu(app, menus, windows, updates, openWindow))
 	// Picks up edits to ~/.ssh/config made while Matrix was in the background.
 	app.Event.OnApplicationEvent(events.Mac.ApplicationDidBecomeActive, func(*application.ApplicationEvent) {
 		menus.RefreshHosts()
@@ -267,7 +268,7 @@ func showTab(app *application.App, event string) {
 // which act on the webview and would miss Monaco's own undo history and find: they ask
 // the window in front, which acts on what has the focus there. Select All is left out so
 // ⌘A reaches Monaco and xterm.js.
-func appMenu(app *application.App, menus *menu.Service, windows *window.Service, openWindow func()) *application.Menu {
+func appMenu(app *application.App, menus *menu.Service, windows *window.Service, updates *update.Service, openWindow func()) *application.Menu {
 	root := application.NewMenu()
 
 	appSub := root.AddSubmenu("Matrix")
@@ -277,10 +278,12 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	appSub.Add("Release Notes…").OnClick(func(*application.Context) {
 		showTab(app, EventReleaseNotes)
 	})
-	appSub.Add("Check for Updates…").OnClick(func(*application.Context) {
+	// Once an update is ready, the item restarts into it, which the window asks about.
+	updateItem := appSub.Add(updates.MenuLabel()).OnClick(func(*application.Context) {
 		// Only the window in front reports the result; with none, every window does.
 		window.Emit(app.Window.Current(), EventCheckForUpdates, "")
 	})
+	updates.OnReady(func() { updateItem.SetLabel(updates.MenuLabel()) })
 	appSub.AddSeparator()
 	appSub.AddRole(application.Quit)
 

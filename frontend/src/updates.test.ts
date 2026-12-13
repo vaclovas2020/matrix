@@ -59,8 +59,11 @@ describe("checking by hand", () => {
     expect(state().toast).not.toBeNull();
   });
 
-  it("offers the restart if an update is already waiting", async () => {
-    update({ ready: "1.1.0" });
+  it.each([
+    ["", {}],
+    [", whatever the build says about updates", { enabled: false }],
+  ])("offers the restart if an update is already waiting%s", async (_name, over) => {
+    update({ ready: "1.1.0", ...over });
     await emit("menu:check-updates");
     expect(await dialog()).toMatchObject({ title: "Restart to update to Matrix 1.1.0?" });
     expect(Updates.CheckNow).not.toHaveBeenCalled();

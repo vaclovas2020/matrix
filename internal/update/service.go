@@ -27,6 +27,12 @@ const (
 
 var semverRe = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 
+// Labels of the menu item that checks for updates, or restarts into one that is ready.
+const (
+	CheckLabel   = "Check for Updates…"
+	RestartLabel = "Restart to Update…"
+)
+
 // Status describes the running build and any update waiting for a restart.
 type Status struct {
 	Version string `json:"version"`
@@ -55,6 +61,8 @@ type Service struct {
 	// refused is the version whose download failed the code signature check,
 	// and refusedWhy why; it isn't downloaded again until the app restarts.
 	refused, refusedWhy string
+	// onReady is called once an update is staged.
+	onReady func()
 }
 
 // NewService creates the update service for the running version ("dev" disables updates).
@@ -164,8 +172,32 @@ func (s *Service) checkAndInstall(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.ready = rel.Version
+	onReady := s.onReady
 	s.mu.Unlock()
+	if onReady != nil {
+		onReady()
+	}
 	return nil
+}
+
+// OnReady sets what to call once an update is staged, such as relabelling the menu item.
+//
+//wails:ignore
+func (s *Service) OnReady(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onReady = f
+}
+
+// MenuLabel is the label of the menu item for updates: it restarts into a staged update,
+// or else checks for one.
+//
+//wails:ignore
+func (s *Service) MenuLabel() string {
+	if s.Status().ReadyVersion != "" {
+		return RestartLabel
+	}
+	return CheckLabel
 }
 
 // Status returns the running version and any staged update.

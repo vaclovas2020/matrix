@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,13 +98,25 @@ func TestCheckNowReportsTheStagedUpdate(t *testing.T) {
 	seed, pubB64, _ := GenerateKey()
 	pub, _ := ParsePublicKey(pubB64)
 	s := &Service{version: "1.0.0", upd: newUpdater(t, seed, pub, nil)}
+	var labels []string
+	s.OnReady(func() { labels = append(labels, s.MenuLabel()) })
+	if got := s.MenuLabel(); got != CheckLabel {
+		t.Fatalf("menu label before = %q, want %q", got, CheckLabel)
+	}
 	st, err := s.CheckNow()
 	if err != nil || st.ReadyVersion != "9.9.9" {
 		t.Fatalf("got %+v %v, want 9.9.9 ready at once", st, err)
 	}
-	// Asking again doesn't download it again.
+	// Told once it's staged, when the menu restarts into it.
+	if want := []string{RestartLabel}; !slices.Equal(labels, want) {
+		t.Fatalf("menu labels when ready = %q, want %q", labels, want)
+	}
+	// Asking again doesn't download it again, nor tell again.
 	if st, err := s.CheckNow(); err != nil || st.ReadyVersion != "9.9.9" {
 		t.Fatalf("second check: %+v %v", st, err)
+	}
+	if len(labels) != 1 {
+		t.Fatalf("told %d times, want once", len(labels))
 	}
 }
 
