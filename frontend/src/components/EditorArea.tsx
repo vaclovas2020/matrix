@@ -20,6 +20,7 @@ import {
 import { monacoTheme, useSystemDark } from "../theme";
 import { AboutView } from "./AboutView";
 import { DiffView, diffTitle } from "./DiffView";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { ImageView } from "./ImageView";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { TermDropZone, TerminalView, termDragProps } from "./TerminalPanel";
@@ -55,6 +56,7 @@ export function EditorArea() {
                   isActive ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
                 }`}
               >
+                <FileTypeIcon name={f.name} small />
                 <span className="truncate">{f.name}</span>
                 <button
                   className="grid size-5 place-items-center rounded hover:bg-hover"
@@ -104,7 +106,7 @@ export function EditorArea() {
 
 /** Tab of a diff: a file as a commit changed it. */
 function DiffTabButton({ tab, active }: { tab: DiffTab; active: boolean }) {
-  const name = tab.file.path.split("/").pop();
+  const name = tab.file.path.split("/").pop() ?? tab.file.path;
   const source = tab.commit?.shortHash ?? (tab.staged ? "staged" : "changes");
   return (
     <div
@@ -115,7 +117,8 @@ function DiffTabButton({ tab, active }: { tab: DiffTab; active: boolean }) {
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
-      <Icon name="diff" className="size-3.5" />
+      {/* The label after the name tells a diff from the file. */}
+      <FileTypeIcon name={name} small />
       <span className="truncate">{name}</span>
       <span className={`shrink-0 text-[11px] text-fg-muted ${tab.commit ? "font-mono" : ""}`}>{source}</span>
       <button

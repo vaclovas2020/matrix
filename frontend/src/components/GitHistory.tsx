@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Git, basename, dirname, errMsg, joinPath, type Commit, type CommitFile, type GitStatus } from "../api";
 import { diffKey, openDiff, openFile, useApp } from "../store";
 import { fileCode } from "./fileCodes";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { Icon, IconButton } from "./ui";
 
 /** Commits loaded at first, and added by each "Show more". */
@@ -190,6 +191,7 @@ function CommitFileRow({ file, commit, root }: { file: CommitFile; commit: Commi
         isActive ? "bg-selected" : "hover:bg-hover"
       }`}
     >
+      <FileTypeIcon name={basename(file.path)} small />
       <span className={`max-w-[60%] shrink-0 truncate ${deleted ? "line-through" : ""}`}>{basename(file.path)}</span>
       <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{folder}</span>
       {!deleted && (

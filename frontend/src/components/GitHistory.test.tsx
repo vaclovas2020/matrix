@@ -73,6 +73,7 @@ describe("GitHistory", () => {
     expect(Git.CommitFiles).toHaveBeenCalledWith("c1", "/repo", "Add login".padEnd(40, "0"));
     expect(files().map((li) => li.textContent)).toEqual(["app.tssrc+3 −1M", "logo.pngbinaryA", "old.txt−2D", "new.golibR"]);
     expect(files()[3]).toHaveAttribute("title", expect.stringContaining("lib/old.go → lib/new.go — Renamed"));
+    expect(files().map((li) => li.querySelector("[data-icon]")?.getAttribute("data-icon"))).toEqual(["fileCode", "fileImage", "fileText", "fileCode"]);
 
     // A file shows how the commit changed it.
     await user.click(files()[2]);
