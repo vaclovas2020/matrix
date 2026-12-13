@@ -57,8 +57,7 @@ vi.mock("./monaco-setup", () => ({
   },
 }));
 
-const { editState, find, reportEditState, undoOrRedo } = await import("./edit");
-const { Windows } = await import("./api");
+const { editState, find, undoOrRedo, watchEdits } = await import("./edit");
 
 /** Makes editors, as Monaco would, telling the page about each. */
 function editors(...eds: FakeEditor[]) {
@@ -203,42 +202,20 @@ describe("what the Edit menu enables", () => {
     expect(editState()).toEqual({ undo: false, redo: false, find: false });
   });
 
-  it("tells Go once things settle, and only when the state changed", async () => {
-    vi.mocked(Windows.SetEditState).mockClear();
-    const [ed] = editors(fakeEditor({ text: true }));
+  it("watches what changes it", () => {
+    const changed = vi.fn<() => void>();
+    watchEdits(changed);
+    const [ed] = editors(fakeEditor());
     ed.focusIt();
-    ed.changeIt();
-    await vi.waitFor(() => expect(Windows.SetEditState).toHaveBeenCalledOnce());
-    expect(Windows.SetEditState).toHaveBeenLastCalledWith({ undo: false, redo: false, find: true });
-
-    ed.changeIt(); // nothing new
-    ed.model.undo = true;
-    ed.changeIt();
-    await vi.waitFor(() => expect(Windows.SetEditState).toHaveBeenCalledTimes(2));
-    expect(Windows.SetEditState).toHaveBeenLastCalledWith({ undo: true, redo: false, find: true });
-    reportEditState();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(Windows.SetEditState).toHaveBeenCalledTimes(2);
-
-    // The focus leaving for a text field, and the editor going.
-    focused(`<input id="f">`, "#f");
+    expect(changed).toHaveBeenCalledTimes(1);
+    ed.changeIt(); // blur, another file, an edit
+    expect(changed).toHaveBeenCalledTimes(4);
     ed.disposeIt();
-    state.editors = [];
-    await vi.waitFor(() => expect(Windows.SetEditState).toHaveBeenCalledTimes(3));
-    expect(Windows.SetEditState).toHaveBeenLastCalledWith({ undo: true, redo: true, find: false });
-  });
-
-  it("tries again after Go didn't answer", async () => {
-    editors();
-    document.body.innerHTML = "";
-    reportEditState();
-    await new Promise((r) => setTimeout(r, 10));
-    vi.mocked(Windows.SetEditState).mockClear().mockRejectedValueOnce(new Error("no backend"));
-    const [ed] = editors(fakeEditor({ text: true }));
-    ed.changeIt();
-    await vi.waitFor(() => expect(Windows.SetEditState).toHaveBeenCalledOnce());
-    await new Promise((r) => setTimeout(r, 10));
-    ed.changeIt();
-    await vi.waitFor(() => expect(Windows.SetEditState).toHaveBeenCalledTimes(2));
+    expect(changed).toHaveBeenCalledTimes(5);
+    focused(`<input id="f">`, "#f");
+    document.querySelector("#f")!.dispatchEvent(new Event("input", { bubbles: true }));
+    (document.activeElement as HTMLElement).blur();
+    // focusin, input, focusout
+    expect(changed).toHaveBeenCalledTimes(8);
   });
 });

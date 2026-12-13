@@ -25,10 +25,10 @@ export function AnswerClose(closeIt: boolean): $CancellablePromise<void> {
 }
 
 /**
- * SetEditState records what the calling window can undo, redo and find now.
+ * SetMenuState records which items of the app menu the calling window can carry out now.
  */
-export function SetEditState(state: $models.EditState): $CancellablePromise<void> {
-    return $Call.ByID(40784034, state);
+export function SetMenuState(state: $models.MenuState): $CancellablePromise<void> {
+    return $Call.ByID(3005600079, state);
 }
 
 /**
