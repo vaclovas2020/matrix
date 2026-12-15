@@ -1,6 +1,6 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
-import { useGitRefresh } from "../git";
+import { useAutoSync, useGitRefresh } from "../git";
 import { isLocal, openClaude, remoteConn, setAutoSave, toggleTerminal, useApp } from "../store";
 import { windowTitle } from "../title";
 import { restartToUpdate } from "../updates";
@@ -28,6 +28,7 @@ export function StatusBar() {
   const remote = useApp(remoteConn);
   const lost = !conn && !!root;
   useGitRefresh();
+  useAutoSync();
   return (
     // Wide side padding keeps the first and last items clear of the window's rounded bottom corners on macOS.
     <div className={`flex h-[22px] shrink-0 items-center gap-3 px-5 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>

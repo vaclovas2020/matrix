@@ -93,6 +93,15 @@ export function DeleteTag(connID: string, root: string, name: string): $Cancella
 }
 
 /**
+ * FastForward moves the current branch, and the files on disk, to what the last fetch found
+ * on its upstream. It fails and changes nothing if that takes a merge or a rebase, or would
+ * overwrite uncommitted changes. Unlike Pull, it never leaves conflicts behind.
+ */
+export function FastForward(connID: string, root: string): $CancellablePromise<void> {
+    return $Call.ByID(3025089858, connID, root);
+}
+
+/**
  * Fetch updates what is known about the branches of every remote, and forgets those that
  * were deleted there. Local branches and files are not touched.
  */

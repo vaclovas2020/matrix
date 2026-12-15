@@ -198,6 +198,17 @@ func (s *Service) Pull(connID, root string) error {
 	return r.pull()
 }
 
+// FastForward moves the current branch, and the files on disk, to what the last fetch found
+// on its upstream. It fails and changes nothing if that takes a merge or a rebase, or would
+// overwrite uncommitted changes. Unlike Pull, it never leaves conflicts behind.
+func (s *Service) FastForward(connID, root string) error {
+	r, err := s.repo(connID, root)
+	if err != nil {
+		return err
+	}
+	return r.fastForward()
+}
+
 // Push uploads the current branch, creating it on the remote if it has no upstream.
 func (s *Service) Push(connID, root string) error {
 	r, err := s.repo(connID, root)
@@ -562,6 +573,12 @@ func (r repo) pull() error {
 		args = append(args, "--no-rebase")
 	}
 	return r.action("", args...)
+}
+
+func (r repo) fastForward() error {
+	// Putting stashed changes back could end in a conflict. Set this way rather than with
+	// --no-autostash, which older versions of git don't know.
+	return r.action("", "-c", "merge.autoStash=false", "merge", "--ff-only", "--quiet", "@{upstream}")
 }
 
 func (r repo) push() error {

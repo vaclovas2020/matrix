@@ -155,6 +155,9 @@ interface State {
   autoSave: boolean;
   /** Whether markdown files show their preview rather than their text; the same in every window. */
   markdownPreview: boolean;
+  /** Git › Auto-Pull and Auto-Fetch (see autoSync in git.ts); the same in every window and workspace. */
+  autoPull: boolean;
+  autoFetch: boolean;
 }
 
 /** Where the auto-save setting is kept: "1" when it is on. */
@@ -162,6 +165,10 @@ export const AUTO_SAVE_KEY = "matrix.autoSave";
 
 /** Where the choice between a markdown file's text and its preview is kept: "1" for the preview. */
 export const MARKDOWN_PREVIEW_KEY = "matrix.markdownPreview";
+
+/** Where Git › Auto-Pull and Auto-Fetch are kept: "1" when they are on. */
+export const AUTO_PULL_KEY = "matrix.autoPull";
+export const AUTO_FETCH_KEY = "matrix.autoFetch";
 
 export const useApp = create<State>(() => ({
   conn: null,
@@ -189,6 +196,8 @@ export const useApp = create<State>(() => ({
   update: { version: "", enabled: false, ready: "", busy: false },
   autoSave: localStorage.getItem(AUTO_SAVE_KEY) === "1",
   markdownPreview: localStorage.getItem(MARKDOWN_PREVIEW_KEY) === "1",
+  autoPull: localStorage.getItem(AUTO_PULL_KEY) === "1",
+  autoFetch: localStorage.getItem(AUTO_FETCH_KEY) === "1",
 }));
 
 const set = useApp.setState;
@@ -699,6 +708,18 @@ export function setMarkdownPreview(on: boolean) {
   set({ markdownPreview: on });
 }
 
+/** Turns pulling in the background on or off in every window. */
+export function setAutoPull(on: boolean) {
+  localStorage.setItem(AUTO_PULL_KEY, on ? "1" : "0");
+  set({ autoPull: on });
+}
+
+/** Turns fetching in the background on or off in every window. */
+export function setAutoFetch(on: boolean) {
+  localStorage.setItem(AUTO_FETCH_KEY, on ? "1" : "0");
+  set({ autoFetch: on });
+}
+
 /** Whether the tab in front is a markdown file, which can show its preview. */
 export function canPreview(s: Pick<State, "files" | "active"> = get()) {
   const file = s.files.find((f) => f.path === s.active);
@@ -714,6 +735,8 @@ export function toggleMarkdownPreview() {
 window.addEventListener("storage", (e) => {
   if (e.key === AUTO_SAVE_KEY) applyAutoSave(e.newValue === "1");
   else if (e.key === MARKDOWN_PREVIEW_KEY) set({ markdownPreview: e.newValue === "1" });
+  else if (e.key === AUTO_PULL_KEY) set({ autoPull: e.newValue === "1" });
+  else if (e.key === AUTO_FETCH_KEY) set({ autoFetch: e.newValue === "1" });
 });
 
 export async function saveFile(path = get().active ?? "", force = false): Promise<boolean> {

@@ -3,7 +3,8 @@
 
 /**
  * MenuState is which items of the app menu a window can carry out now: those of the
- * Edit menu that act on what has the focus, and those of the Git menu.
+ * Edit menu that act on what has the focus, and those of the Git menu. AutoPull and
+ * AutoFetch are whether those items of the Git menu are checked.
  */
 export interface MenuState {
     "undo": boolean;
@@ -12,4 +13,6 @@ export interface MenuState {
     "pull": boolean;
     "push": boolean;
     "fetch": boolean;
+    "autoPull": boolean;
+    "autoFetch": boolean;
 }

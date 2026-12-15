@@ -19,6 +19,16 @@ export const FilesDropped = "files:dropped";
 export const MenuAbout = "menu:about";
 
 /**
+ * Name of the custom event "menu:auto-fetch".
+ */
+export const MenuAutoFetch = "menu:auto-fetch";
+
+/**
+ * Name of the custom event "menu:auto-pull".
+ */
+export const MenuAutoPull = "menu:auto-pull";
+
+/**
  * Name of the custom event "menu:check-updates".
  */
 export const MenuCheckUpdates = "menu:check-updates";

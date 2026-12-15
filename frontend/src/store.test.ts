@@ -298,6 +298,29 @@ describe("renaming and deleting", () => {
   });
 });
 
+describe.each([
+  ["Auto-Pull", "autoPull", store.AUTO_PULL_KEY, store.setAutoPull],
+  ["Auto-Fetch", "autoFetch", store.AUTO_FETCH_KEY, store.setAutoFetch],
+] as const)("%s", (_name, setting, key, change) => {
+  it("is off by default, and remembered when changed", async () => {
+    expect(useApp.getInitialState()[setting]).toBe(false);
+    change(true);
+    expect(useApp.getState()[setting]).toBe(true);
+    vi.resetModules();
+    expect((await import("./store")).useApp.getState()[setting]).toBe(true);
+    change(false);
+    expect(useApp.getState()[setting]).toBe(false);
+    expect(localStorage.getItem(key)).toBe("0");
+  });
+
+  it("follows another window", () => {
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "1" }));
+    expect(useApp.getState()[setting]).toBe(true);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "0" }));
+    expect(useApp.getState()[setting]).toBe(false);
+  });
+});
+
 describe("syncOpenFiles", () => {
   it("shows an image again when it changed", async () => {
     useApp.setState({ files: [openFileTab("/repo/a.png", { image: { size: 1 } }), openFileTab("/repo/b.png", { image: { size: 1 } })] });
