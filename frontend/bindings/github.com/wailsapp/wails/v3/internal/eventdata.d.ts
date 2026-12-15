@@ -20,6 +20,8 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "files:dropped": remotefs$0.Drop;
             "menu:about": string;
+            "menu:auto-fetch": boolean;
+            "menu:auto-pull": boolean;
             "menu:check-updates": string;
             "menu:clear-recent": string;
             "menu:close-workspace": string;

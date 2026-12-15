@@ -45,6 +45,10 @@ const (
 	EventPull  = "menu:pull"
 	EventPush  = "menu:push"
 	EventFetch = "menu:fetch"
+	// Git › Auto-Pull and Auto-Fetch carry whether the item is checked now. The setting is
+	// the same in every window, so any one of them can be told.
+	EventAutoPull  = "menu:auto-pull"
+	EventAutoFetch = "menu:auto-fetch"
 )
 
 func init() {
@@ -57,6 +61,8 @@ func init() {
 	application.RegisterEvent[string](EventPull)
 	application.RegisterEvent[string](EventPush)
 	application.RegisterEvent[string](EventFetch)
+	application.RegisterEvent[bool](EventAutoPull)
+	application.RegisterEvent[bool](EventAutoFetch)
 }
 
 // newWindowOffset is how far a new window sits below and right of the one in front, so
@@ -328,6 +334,17 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	pull := git.Add("Pull").OnClick(toFront(EventPull))
 	push := git.Add("Push").OnClick(toFront(EventPush))
 	fetch := git.Add("Fetch").OnClick(toFront(EventFetch))
+	git.AddSeparator()
+	setting := func(event string) func(*application.Context) {
+		return func(ctx *application.Context) {
+			if w := windows.LastUsed(); w != nil {
+				window.Emit(w, event, ctx.IsChecked())
+			}
+		}
+	}
+	// The frontend remembers these and says in its menu state whether they are checked.
+	autoPull := git.AddCheckbox("Auto-Pull", false).OnClick(setting(EventAutoPull))
+	autoFetch := git.AddCheckbox("Auto-Fetch", false).OnClick(setting(EventAutoFetch))
 
 	// Enabled when the window in front says it can carry them out.
 	show := func(st window.MenuState) {
@@ -337,6 +354,8 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 		pull.SetEnabled(st.Pull)
 		push.SetEnabled(st.Push)
 		fetch.SetEnabled(st.Fetch)
+		autoPull.SetChecked(st.AutoPull)
+		autoFetch.SetChecked(st.AutoFetch)
 	}
 	show(window.MenuState{})
 	windows.SetMenu(show)

@@ -696,6 +696,65 @@ func TestPullAndPush(t *testing.T) {
 	})
 }
 
+func TestFastForward(t *testing.T) {
+	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
+		work, other := clones(t, dir)
+		read := func(name string) string {
+			t.Helper()
+			data, err := os.ReadFile(filepath.Join(work, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(data)
+		}
+		// theirs pushes a new version of a file and fetches it, as the app does first.
+		theirs := func(text string) {
+			t.Helper()
+			commitFile(t, other, "theirs", text)
+			git(t, other, "push", "-q")
+			must(t, s.Fetch(id, work))
+		}
+
+		theirs("1")
+		writeFile(t, filepath.Join(work, "draft"), "mine")
+		must(t, s.FastForward(id, work))
+		if st := status(t, s, id, work); st.Behind != 0 || read("theirs") != "1" || read("draft") != "mine" {
+			t.Fatalf("after fast-forwarding: %+v", st)
+		}
+		must(t, s.FastForward(id, work)) // nothing new
+
+		// refused checks that nothing changes when it can't be done.
+		refused := func(why string) {
+			t.Helper()
+			head, files := git(t, work, "rev-parse", "HEAD"), git(t, work, "status", "--porcelain")
+			if err := s.FastForward(id, work); err == nil {
+				t.Fatalf("%s: expected an error", why)
+			}
+			if git(t, work, "rev-parse", "HEAD") != head || git(t, work, "status", "--porcelain") != files {
+				t.Fatalf("%s: the repository changed", why)
+			}
+			if st := status(t, s, id, work); st.Operation != "" || st.Behind != 1 {
+				t.Fatalf("%s: %+v", why, st)
+			}
+		}
+		theirs("2")
+		writeFile(t, filepath.Join(work, "theirs"), "mine")
+		refused("a local change in the way")
+		git(t, work, "config", "merge.autoStash", "true")
+		refused("a local change in the way, with autostash")
+		if got := read("theirs"); got != "mine" {
+			t.Fatalf("the local change became %q", got)
+		}
+		git(t, work, "checkout", "-q", "--", "theirs")
+		commitFile(t, work, "ours", "1")
+		refused("a diverged branch")
+
+		if err := s.FastForward("nope", work); err == nil {
+			t.Fatal("expected an error without a connection")
+		}
+	})
+}
+
 func TestConflicts(t *testing.T) {
 	eachHost(t, func(t *testing.T, s *Service, id, dir string) {
 		work, other := clones(t, dir)

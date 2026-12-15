@@ -27,7 +27,7 @@ const get = useGit.getState;
 /** Identifies the latest status request or command, so that outdated results are dropped. */
 let latest = 0;
 
-/** The fetch that runs in the background while the branch picker is open (see updateBranches). */
+/** The fetch that runs in the background, for the branch picker or by itself (see fetchInBackground). */
 let updating: Promise<void> | null = null;
 
 // Another folder was opened: forget this repository.
@@ -103,8 +103,11 @@ export function useGitRefresh() {
   }, [conn, root, panelVisible, saves]);
 }
 
-/** Runs one git command at a time and shows git's output if it fails. Returns whether it worked. */
-async function run(busy: GitCommand, title: string, command: (connId: string, root: string) => Promise<void>) {
+/**
+ * Runs one git command at a time and shows git's output if it fails, under `title`; without
+ * one, it fails silently. Returns whether it worked.
+ */
+async function run(busy: GitCommand, title: string | null, command: (connId: string, root: string) => Promise<void>) {
   const { conn } = useApp.getState();
   const { status, busy: other } = get();
   if (!conn || !status?.repo || other) return false;
@@ -127,7 +130,7 @@ async function run(busy: GitCommand, title: string, command: (connId: string, ro
     set({ busy: null });
     void refreshStatus();
   }
-  if (failure !== null) {
+  if (failure !== null && title !== null) {
     void confirmDialog(title, "Git reported:", [{ id: "ok", label: "OK", primary: true }], failure);
   }
   return failure === null;
@@ -309,22 +312,94 @@ export async function listBranches(): Promise<Branch[]> {
 }
 
 /**
+ * Fetches without holding up other commands, or waits for the fetch that already runs.
+ * Returns false if there is nothing to fetch from or another command runs. Rejects if it
+ * didn't work, e.g. offline.
+ */
+async function fetchInBackground(): Promise<boolean> {
+  const { conn } = useApp.getState();
+  const { status, busy } = get();
+  if (!conn || !status?.repo || !status.hasRemote || busy) return false;
+  if (!updating) {
+    const fetching: Promise<void> = Git.Fetch(conn.id, status.root).finally(() => {
+      // Another folder may have been opened, with a fetch of its own.
+      if (updating === fetching) updating = null;
+    });
+    updating = fetching;
+  }
+  await updating;
+  return true;
+}
+
+/**
  * Asks the remotes which branches they have now, and lists them again. Rejects if that
  * didn't work, e.g. offline.
  */
 export async function updateBranches(): Promise<Branch[]> {
-  const { conn } = useApp.getState();
-  const { status, busy } = get();
-  if (conn && status?.repo && status.hasRemote && !busy) {
-    if (!updating) {
-      const fetching: Promise<void> = Git.Fetch(conn.id, status.root).finally(() => {
-        // Another folder may have been opened, with a fetch of its own.
-        if (updating === fetching) updating = null;
-      });
-      updating = fetching;
-    }
-    await updating;
-    void refreshStatus(); // commits to pull may have turned up
-  }
+  if (await fetchInBackground()) void refreshStatus(); // commits to pull may have turned up
   return listBranches();
+}
+
+/** How often Auto-Pull and Auto-Fetch ask the remotes for news. */
+export const AUTO_SYNC_MS = 3 * 60 * 1000;
+
+/**
+ * One round of Auto-Fetch and Auto-Pull. Nobody asked for it just now, so it fails silently:
+ * the Fetch and Pull buttons tell why.
+ */
+async function autoSync() {
+  try {
+    if (!(await fetchInBackground())) return;
+  } catch {
+    return; // offline or without access
+  }
+  await refreshStatus();
+  if (useApp.getState().autoPull) await fastForward();
+}
+
+/**
+ * Brings in the commits fetched from the upstream branch, if that takes no merge or rebase
+ * and no file in the repository has unsaved edits.
+ */
+async function fastForward() {
+  const { status, error } = get();
+  if (error || !status?.repo || !canPullFrom(status) || !status.behind || status.ahead) return;
+  if (useApp.getState().files.some((f) => f.dirty && isInside(f.path, status.root))) return;
+  if (!(await run("pull", null, (id, root) => settled().then(() => Git.FastForward(id, root))))) return;
+  toast(`Pulled ${status.behind} ${status.behind === 1 ? "commit" : "commits"} from ${status.upstream}`);
+}
+
+/**
+ * Fetches and pulls in the background while Auto-Fetch or Auto-Pull is on: right away, then
+ * every AUTO_SYNC_MS. A hidden window waits until it shows again. Used once, by the status bar.
+ */
+export function useAutoSync() {
+  const conn = useApp((s) => s.conn);
+  const autoPull = useApp((s) => s.autoPull);
+  const autoFetch = useApp((s) => s.autoFetch);
+  /** Root of the repository, once it is known to have a remote. */
+  const repo = useGit((s) => (s.status?.repo && s.status.hasRemote ? s.status.root : null));
+
+  useEffect(() => {
+    if (!conn || !repo || (!autoPull && !autoFetch)) return;
+    let timer: number | undefined;
+    let stopped = false;
+    let waiting = false;
+    const tick = async () => {
+      waiting = document.hidden;
+      if (waiting) return;
+      await autoSync();
+      if (!stopped) timer = window.setTimeout(tick, AUTO_SYNC_MS);
+    };
+    const onVisible = () => {
+      if (waiting && !document.hidden) void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    void tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [conn, repo, autoPull, autoFetch]);
 }

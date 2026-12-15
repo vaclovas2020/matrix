@@ -73,14 +73,17 @@ func (s *Service) Add(w Closable) {
 }
 
 // MenuState is which items of the app menu a window can carry out now: those of the
-// Edit menu that act on what has the focus, and those of the Git menu.
+// Edit menu that act on what has the focus, and those of the Git menu. AutoPull and
+// AutoFetch are whether those items of the Git menu are checked.
 type MenuState struct {
-	Undo  bool `json:"undo"`
-	Redo  bool `json:"redo"`
-	Find  bool `json:"find"`
-	Pull  bool `json:"pull"`
-	Push  bool `json:"push"`
-	Fetch bool `json:"fetch"`
+	Undo      bool `json:"undo"`
+	Redo      bool `json:"redo"`
+	Find      bool `json:"find"`
+	Pull      bool `json:"pull"`
+	Push      bool `json:"push"`
+	Fetch     bool `json:"fetch"`
+	AutoPull  bool `json:"autoPull"`
+	AutoFetch bool `json:"autoFetch"`
 }
 
 // SetMenu sets how the app menu shows the menu state of the window in front.

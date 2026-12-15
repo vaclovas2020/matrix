@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Git } from "./api";
 import * as git from "./git";
 import { useApp } from "./store";
@@ -145,6 +146,122 @@ describe("fetching", () => {
     await acting;
     expect(call).toHaveBeenCalledWith("c1", "/repo");
     expect(await updating).toBe("failed");
+  });
+});
+
+describe("Auto-Fetch and Auto-Pull", () => {
+  /** Opens the status bar's hook and lets the first round finish. */
+  const start = async (settings: { autoFetch?: boolean; autoPull?: boolean }) => {
+    useApp.setState(settings);
+    const hook = renderHook(() => git.useAutoSync());
+    await pass(0);
+    return hook;
+  };
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const behind = (over = {}) => vi.mocked(Git.Status).mockResolvedValue(gitStatus({ behind: 3, ...over }));
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("do nothing while both are off", async () => {
+    await start({});
+    await pass(git.AUTO_SYNC_MS);
+    expect(Git.Fetch).not.toHaveBeenCalled();
+  });
+
+  it("fetch right away and then regularly, until turned off", async () => {
+    behind();
+    await start({ autoFetch: true });
+    expect(Git.Fetch).toHaveBeenCalledExactlyOnceWith("c1", "/repo");
+    expect(useGit.getState().status?.behind).toBe(3);
+    await pass(git.AUTO_SYNC_MS);
+    expect(Git.Fetch).toHaveBeenCalledTimes(2);
+    expect(Git.FastForward).not.toHaveBeenCalled();
+
+    act(() => useApp.setState({ autoFetch: false }));
+    await pass(git.AUTO_SYNC_MS * 2);
+    expect(Git.Fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("pull what was fetched", async () => {
+    behind();
+    vi.mocked(Git.FastForward).mockImplementation((async () => void vi.mocked(Git.Status).mockResolvedValue(gitStatus())) as never);
+    const { treeVersion } = useApp.getState();
+    await start({ autoPull: true });
+    expect(Git.Fetch).toHaveBeenCalledOnce();
+    expect(Git.FastForward).toHaveBeenCalledExactlyOnceWith("c1", "/repo");
+    expect(Git.Pull).not.toHaveBeenCalled();
+    expect(useApp.getState().toast?.text).toBe("Pulled 3 commits from origin/main");
+    expect(useApp.getState().treeVersion).not.toBe(treeVersion);
+    expect(useGit.getState()).toMatchObject({ busy: null, status: { behind: 0 } });
+  });
+
+  it("count a single commit as one", async () => {
+    behind({ behind: 1 });
+    await start({ autoPull: true });
+    expect(useApp.getState().toast?.text).toBe("Pulled 1 commit from origin/main");
+  });
+
+  it.each([
+    ["nothing is new", () => behind({ behind: 0 })],
+    ["the branch has commits of its own", () => behind({ ahead: 1 })],
+    ["a merge is in progress", () => behind({ operation: "merge" })],
+    ["the status can't be read", () => vi.mocked(Git.Status).mockRejectedValue(new Error("gone"))],
+    ["a file has unsaved edits", () => useApp.setState({ files: [openFileTab("/repo/a", { dirty: true })] })],
+  ])("don't pull when %s", async (_name, arrange) => {
+    behind();
+    arrange();
+    await start({ autoPull: true });
+    expect(Git.Fetch).toHaveBeenCalledOnce();
+    expect(Git.FastForward).not.toHaveBeenCalled();
+  });
+
+  it("wait while another command runs", async () => {
+    behind();
+    useGit.setState({ busy: "commit" });
+    await start({ autoPull: true });
+    expect(Git.Fetch).not.toHaveBeenCalled();
+    useGit.setState({ busy: null });
+    await pass(git.AUTO_SYNC_MS);
+    expect(Git.FastForward).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["fetching", Git.Fetch],
+    ["pulling", Git.FastForward],
+  ])("say nothing when %s fails, and try again later", async (_name, call) => {
+    behind();
+    vi.mocked(call).mockRejectedValueOnce(new Error("no"));
+    await start({ autoPull: true });
+    expect(call).toHaveBeenCalledOnce();
+    expect(useApp.getState()).toMatchObject({ dialog: null, toast: null });
+    expect(useGit.getState().busy).toBeNull();
+    await pass(git.AUTO_SYNC_MS);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(useApp.getState().toast?.text).toBe("Pulled 3 commits from origin/main");
+  });
+
+  it("wait for a hidden window to show again", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const { unmount } = await start({ autoFetch: true });
+    await pass(git.AUTO_SYNC_MS);
+    expect(Git.Fetch).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass(0);
+    expect(Git.Fetch).toHaveBeenCalledOnce();
+    unmount();
+    await pass(git.AUTO_SYNC_MS);
+    expect(Git.Fetch).toHaveBeenCalledOnce();
+  });
+
+  it("need a remote", async () => {
+    useGit.setState({ status: gitStatus({ upstream: "", hasRemote: false }) });
+    await start({ autoFetch: true });
+    expect(Git.Fetch).not.toHaveBeenCalled();
   });
 });
 

@@ -249,7 +249,7 @@ func TestAppMenuShowsTheWindowInFront(t *testing.T) {
 	var shown []MenuState
 	h.svc.SetMenu(func(st MenuState) { shown = append(shown, st) })
 	undo := MenuState{Undo: true, Find: true, Pull: true}
-	find := MenuState{Find: true, Fetch: true}
+	find := MenuState{Find: true, Fetch: true, AutoPull: true, AutoFetch: true}
 
 	h.svc.Focused(1)
 	h.svc.setMenuState(1, undo)

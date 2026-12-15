@@ -28,7 +28,7 @@ vi.mocked(Windows.SetMenuState).mockResolvedValue(undefined);
 const { menuState, reportMenuState } = await import("./appmenu");
 const git = await import("./git");
 
-const nothing = { undo: false, redo: false, find: false, pull: false, push: false, fetch: false };
+const nothing = { undo: false, redo: false, find: false, pull: false, push: false, fetch: false, autoPull: false, autoFetch: false };
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
 beforeEach(async () => {
@@ -64,6 +64,16 @@ it("tells Go when the repository's status or the connection changes", async () =
   await vi.waitFor(() => expect(Windows.SetMenuState).toHaveBeenLastCalledWith({ ...nothing, pull: true, push: true, fetch: true }));
   useApp.setState({ conn: null });
   await vi.waitFor(() => expect(Windows.SetMenuState).toHaveBeenLastCalledWith(nothing));
+});
+
+it("turns Auto-Pull and Auto-Fetch on and off, and tells Go whether they are checked", async () => {
+  await emit("menu:auto-pull", true);
+  expect(useApp.getState()).toMatchObject({ autoPull: true, autoFetch: false });
+  await vi.waitFor(() => expect(Windows.SetMenuState).toHaveBeenLastCalledWith({ ...nothing, autoPull: true }));
+  await emit("menu:auto-fetch", true);
+  await emit("menu:auto-pull", false);
+  expect(useApp.getState()).toMatchObject({ autoPull: false, autoFetch: true });
+  await vi.waitFor(() => expect(Windows.SetMenuState).toHaveBeenLastCalledWith({ ...nothing, autoFetch: true }));
 });
 
 it("tries again after Go didn't answer", async () => {
