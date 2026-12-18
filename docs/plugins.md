@@ -1,8 +1,9 @@
 # Matrix plugins
 
 A plugin adds to Matrix: a view in the sidebar, buttons in the status bar or the terminal
-panel, and options in a new tab. Plugins are managed on the **Plugins** page (Matrix ›
-Plugins…). From there they can be enabled, disabled, uninstalled, installed from a file,
+panel, and options in a new tab. Plugins are managed on the **Plugins** page (the puzzle
+button above the menu button at the bottom of the activity bar, or Matrix › Plugins…).
+From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
 
 Some plugins are built into Matrix: **Claude Code**, and **Go**, which runs `gopls`. They can

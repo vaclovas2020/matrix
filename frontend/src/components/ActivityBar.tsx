@@ -26,8 +26,8 @@ const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } 
 ];
 
 /**
- * Icon menu at the left edge: picks what the sidebar shows, hides it, and opens the
- * Matrix menu.
+ * Icon menu at the left edge: picks what the sidebar shows, hides it, opens the Plugins
+ * page and the Matrix menu.
  */
 export function ActivityBar() {
   const pluginViews = useContributions((s) => s.sidebarViews);
@@ -36,6 +36,7 @@ export function ActivityBar() {
     pluginViews,
   );
   const open = useApp((s) => s.sidebarOpen);
+  const pluginsShown = useApp((s) => s.active === PLUGINS_KEY);
   const button = "relative grid h-11 w-full place-items-center hover:text-fg";
   return (
     <nav className="flex w-11 shrink-0 flex-col border-r border-line bg-panel-2">
@@ -65,6 +66,16 @@ export function ActivityBar() {
         className={`${button} text-fg-muted`}
       >
         <Icon name="sidebar" className="size-5" />
+      </button>
+      <button
+        type="button"
+        title="Plugins"
+        aria-label="Plugins"
+        aria-current={pluginsShown ? "page" : undefined}
+        onClick={() => openPage(PLUGINS_KEY)}
+        className={`${button} ${pluginsShown ? "text-fg" : "text-fg-muted"}`}
+      >
+        <Icon name="puzzle" className="size-5" />
       </button>
       <AppMenu button={button} />
     </nav>
