@@ -41,6 +41,11 @@ export interface Listing {
      * Installed is the version of this plugin installed already, or "".
      */
     "installed": string;
+
+    /**
+     * Newer is whether this version is newer than the one installed.
+     */
+    "newer": boolean;
 }
 
 /**

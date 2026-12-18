@@ -2,7 +2,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Plugins, type Plugin, type PluginListing } from "../api";
-import { stopPlugins, syncPlugins, usePlugins } from "../plugins/host";
+import { loader, stopPlugins, syncPlugins, usePlugins } from "../plugins/host";
+import { emit } from "../test/wails-runtime";
 import { useApp } from "../store";
 import { PluginsView } from "./PluginsView";
 
@@ -24,7 +25,7 @@ const plugin = (id: string, over: Partial<Plugin> = {}): Plugin => ({
 
 const claude = plugin("claude-code", { name: "Claude Code", version: "", main: "", builtin: true, author: "Matrix" });
 
-const listing = (id: string, version = "1.0.0"): PluginListing => ({
+const listing = (id: string, version = "1.0.0", newer = false): PluginListing => ({
   id,
   name: id[0].toUpperCase() + id.slice(1),
   version,
@@ -33,6 +34,7 @@ const listing = (id: string, version = "1.0.0"): PluginListing => ({
   download: `files/${id}.zip`,
   sha256: "",
   installed: "",
+  newer,
 });
 
 /** Answers the dialog that is open with the button labelled `label`, or dismisses it. */
@@ -55,6 +57,9 @@ beforeEach(async () => {
   vi.mocked(Plugins.List).mockImplementation((async () => installed) as unknown as typeof Plugins.List);
   vi.mocked(Plugins.Catalogue).mockRejectedValue(new Error("the marketplace can't be reached: no such host"));
   vi.spyOn(console, "error").mockImplementation(() => {});
+  // Installed plugins have no module in tests. Failing at once, rather than trying a real
+  // import, keeps each sync quick on slow machines.
+  vi.spyOn(loader, "load").mockRejectedValue(new Error("no module in tests"));
   await syncPlugins();
 });
 
@@ -72,7 +77,7 @@ describe("installed plugins", () => {
     expect(within(rows[1]).getByText("What lazygit does")).toBeInTheDocument();
     expect(within(rows[1]).getByRole("button", { name: "Uninstall" })).toBeInTheDocument();
     // Lazygit has no module to load in tests, which shows as its error.
-    expect(await within(rows[1]).findByText(/./, { selector: "p.text-danger" })).toBeInTheDocument();
+    expect(await within(rows[1]).findByText("no module in tests", { selector: "p.text-danger" })).toBeInTheDocument();
   });
 
   it("say they are loading until listed", () => {
@@ -204,8 +209,8 @@ describe("marketplace", () => {
   });
 
   it("offers to install, update, or says it is installed", async () => {
-    vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("aider"), listing("lazygit", "1.1.0"), listing("todo")]);
-    installed = [claude, plugin("lazygit"), plugin("todo")];
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("aider"), listing("lazygit", "1.1.0", true), listing("todo"), listing("newest", "0.9.0")]);
+    installed = [claude, plugin("lazygit"), plugin("todo"), plugin("newest")];
     await syncPlugins();
     render(<PluginsView />);
     expect(await market().findByText("Aider")).toBeInTheDocument();
@@ -214,6 +219,9 @@ describe("marketplace", () => {
     expect(button("Lazygit")).toHaveTextContent("Update");
     expect(button("Todo")).toHaveTextContent("Installed");
     expect(button("Todo")).toBeDisabled();
+    // The installed version is newer than the listed one.
+    expect(button("Newest")).toHaveTextContent("Installed");
+    expect(button("Newest")).toBeDisabled();
   });
 
   it("installs a plugin once the user agrees", async () => {
@@ -249,5 +257,70 @@ describe("marketplace", () => {
     vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("aider")]);
     await userEvent.click(market().getByRole("button", { name: "Refresh" }));
     expect(await market().findByText("Aider")).toBeInTheDocument();
+  });
+});
+
+describe("updates", () => {
+  const installedRow = (name: string) => within(within(screen.getByRole("region", { name: "Installed" })).getByText(name).closest("li")!);
+  const toggle = () => screen.getByRole("switch", { name: "Update plugins automatically" });
+
+  it("are offered on installed plugins the marketplace has a newer version of", async () => {
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("lazygit", "1.1.0", true)]);
+    vi.mocked(Plugins.InstallFromMarketplace).mockImplementation((async () => {
+      installed = [claude, plugin("lazygit", { version: "1.1.0" })];
+      vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("lazygit", "1.1.0")]);
+      return plugin("lazygit", { version: "1.1.0" });
+    }) as unknown as typeof Plugins.InstallFromMarketplace);
+    render(<PluginsView />);
+    const update = await installedRow("Lazygit").findByRole("button", { name: "Update to 1.1.0" });
+    expect(installedRow("Claude Code").queryByRole("button", { name: /Update/ })).not.toBeInTheDocument();
+    await userEvent.click(update);
+    expect((await answer("Cancel")).title).toBe("Replace Lazygit?");
+    expect(Plugins.InstallFromMarketplace).not.toHaveBeenCalled();
+    await userEvent.click(update);
+    await answer("Replace");
+    expect(Plugins.InstallFromMarketplace).toHaveBeenCalledWith("lazygit");
+    await waitFor(() => expect(installedRow("Lazygit").queryByRole("button", { name: /Update to/ })).not.toBeInTheDocument());
+    expect(useApp.getState().toast).toMatchObject({ text: "Updated Lazygit 1.1.0." });
+  });
+
+  it("say why one fails", async () => {
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([listing("lazygit", "1.1.0", true)]);
+    vi.mocked(Plugins.InstallFromMarketplace).mockRejectedValue(new Error("offline"));
+    render(<PluginsView />);
+    await userEvent.click(await installedRow("Lazygit").findByRole("button", { name: "Update to 1.1.0" }));
+    await answer("Replace");
+    await waitFor(() => expect(useApp.getState().toast).toMatchObject({ text: "Cannot update Lazygit: offline", error: true }));
+    expect(installedRow("Lazygit").getByRole("button", { name: "Update to 1.1.0" })).toBeEnabled();
+  });
+
+  it("happen automatically as the switch says, which can be turned off", async () => {
+    vi.mocked(Plugins.AutoUpdate).mockResolvedValue(true);
+    render(<PluginsView />);
+    await waitFor(() => expect(toggle()).toBeChecked());
+    await userEvent.click(toggle());
+    expect(Plugins.SetAutoUpdate).toHaveBeenCalledWith(false);
+    expect(toggle()).not.toBeChecked();
+    // Another window turns it back on.
+    vi.mocked(Plugins.AutoUpdate).mockResolvedValue(true);
+    await act(() => emit("plugins:changed"));
+    await waitFor(() => expect(toggle()).toBeChecked());
+  });
+
+  it("keep the switch as it was when it can't be saved", async () => {
+    vi.mocked(Plugins.AutoUpdate).mockResolvedValue(false);
+    vi.mocked(Plugins.SetAutoUpdate).mockRejectedValue(new Error("read-only"));
+    render(<PluginsView />);
+    await waitFor(() => expect(toggle()).not.toBeChecked());
+    await userEvent.click(toggle());
+    await waitFor(() => expect(useApp.getState().toast).toMatchObject({ text: "Cannot turn on automatic updates: read-only", error: true }));
+    expect(toggle()).not.toBeChecked();
+  });
+
+  it("leave the switch off while the setting can't be read", async () => {
+    vi.mocked(Plugins.AutoUpdate).mockRejectedValue(new Error("gone"));
+    render(<PluginsView />);
+    await waitFor(() => expect(Plugins.AutoUpdate).toHaveBeenCalled());
+    expect(toggle()).toBeDisabled();
   });
 });

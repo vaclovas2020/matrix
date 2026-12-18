@@ -42,6 +42,7 @@ declare module "@wailsio/runtime" {
             "menu:release-notes": string;
             "menu:undo": string;
             "plugins:changed": string;
+            "plugins:updated": string[] | null;
             "ssh:disconnected": string;
             "ssh:hostkey": sshconn$0.HostKeyPrompt;
             "term:data": terminal$0.DataEvent;

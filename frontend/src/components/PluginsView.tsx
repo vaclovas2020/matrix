@@ -1,5 +1,6 @@
+import { Events } from "@wailsio/runtime";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plugins, errMsg, type Plugin, type PluginListing } from "../api";
+import { AppEvents, Plugins, errMsg, type Plugin, type PluginListing } from "../api";
 import { syncPlugins, usePlugins } from "../plugins/host";
 import { confirmDialog, toast } from "../store";
 import { Button, Icon } from "./ui";
@@ -21,6 +22,58 @@ async function confirmInstall(name: string, version: string, installed: string):
     ],
   );
   return choice === "install";
+}
+
+/** Installs or updates a plugin from the marketplace, once the user agrees. */
+async function installListing(l: PluginListing, installed: string): Promise<boolean> {
+  if (!(await confirmInstall(l.name, l.version, installed))) return false;
+  try {
+    const p = await Plugins.InstallFromMarketplace(l.id);
+    toast(`${installed ? "Updated" : "Installed"} ${p.name} ${p.version}.`);
+    await syncPlugins();
+    return true;
+  } catch (e) {
+    toast(`Cannot ${installed ? "update" : "install"} ${l.name}: ${errMsg(e)}`, true);
+    return false;
+  }
+}
+
+/** The switch for updating installed plugins from the marketplace in the background. */
+function AutoUpdateSwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void Plugins.AutoUpdate().then(
+        (v) => live && setOn(v ?? true),
+        () => live && setOn(null),
+      );
+    read();
+    // Another window may change it.
+    const off = Events.On(AppEvents.PluginsChanged, read);
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+
+  const set = async (next: boolean) => {
+    setOn(next);
+    try {
+      await Plugins.SetAutoUpdate(next);
+    } catch (e) {
+      setOn(!next);
+      toast(`Cannot ${next ? "turn on" : "turn off"} automatic updates: ${errMsg(e)}`, true);
+    }
+  };
+
+  return (
+    <label className="flex items-center gap-1.5 text-[12px] text-fg-muted select-none">
+      <input type="checkbox" role="switch" checked={on ?? false} disabled={on === null} onChange={(e) => void set(e.target.checked)} />
+      Update plugins automatically
+    </label>
+  );
 }
 
 /** Installs a plugin from a .zip or folder the user picks, once they agree. */
@@ -69,6 +122,8 @@ export function PluginsView() {
 
   // Installed versions change with what is installed.
   const installed = new Map((list ?? []).filter((p) => !p.builtin).map((p) => [p.id, p.version]));
+  // Newer versions the marketplace has of installed plugins.
+  const updates = new Map((catalogue?.listings ?? []).filter((l) => l.newer).map((l) => [l.id, l]));
 
   return (
     <div className="absolute inset-0 overflow-auto bg-app">
@@ -76,6 +131,7 @@ export function PluginsView() {
         <header className="flex items-center gap-3">
           <Icon name="puzzle" className="size-6 text-fg-muted" />
           <h1 className="flex-1 text-xl text-fg">Plugins</h1>
+          <AutoUpdateSwitch />
           <Button onClick={async () => (await installFromFile()) && loadCatalogue()}>Install from File…</Button>
         </header>
 
@@ -86,7 +142,7 @@ export function PluginsView() {
           ) : (
             <ul className="flex flex-col gap-2">
               {list.map((p) => (
-                <InstalledRow key={p.id} plugin={p} onUninstalled={loadCatalogue} />
+                <InstalledRow key={p.id} plugin={p} update={updates.get(p.id)} onChanged={loadCatalogue} />
               ))}
             </ul>
           )}
@@ -138,7 +194,7 @@ function Details({ name, version, author, description, badge }: { name: string; 
   );
 }
 
-function InstalledRow({ plugin: p, onUninstalled }: { plugin: Plugin; onUninstalled: () => void }) {
+function InstalledRow({ plugin: p, update, onChanged }: { plugin: Plugin; update?: PluginListing; onChanged: () => void }) {
   const loadError = usePlugins((s) => s.errors[p.id]);
   const [busy, setBusy] = useState(false);
   const error = p.error || loadError;
@@ -165,7 +221,7 @@ function InstalledRow({ plugin: p, onUninstalled }: { plugin: Plugin; onUninstal
       await Plugins.Uninstall(p.id);
       toast(`Uninstalled ${p.name}.`);
       await syncPlugins();
-      onUninstalled();
+      onChanged();
     } catch (e) {
       toast(`Cannot uninstall ${p.name}: ${errMsg(e)}`, true);
       setBusy(false);
@@ -179,6 +235,19 @@ function InstalledRow({ plugin: p, onUninstalled }: { plugin: Plugin; onUninstal
         {error && <p className="text-[12px] text-danger select-text">{error}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {update && (
+          <Button
+            onClick={async () => {
+              setBusy(true);
+              const done = await installListing(update, p.version);
+              setBusy(false);
+              if (done) onChanged();
+            }}
+            disabled={busy}
+          >
+            Update to {update.version}
+          </Button>
+        )}
         {!p.builtin && (
           <Button variant="secondary" onClick={() => void uninstall()} disabled={busy}>
             Uninstall
@@ -202,27 +271,21 @@ function InstalledRow({ plugin: p, onUninstalled }: { plugin: Plugin; onUninstal
 
 function ListingRow({ listing: l, installed, onInstalled }: { listing: PluginListing; installed: string; onInstalled: () => void }) {
   const [busy, setBusy] = useState(false);
-  const current = installed === l.version;
+  // Installed, and the marketplace has nothing newer.
+  const current = installed !== "" && !l.newer;
 
   const install = async () => {
-    if (!(await confirmInstall(l.name, l.version, installed))) return;
     setBusy(true);
-    try {
-      const p = await Plugins.InstallFromMarketplace(l.id);
-      toast(`Installed ${p.name} ${p.version}.`);
-      await syncPlugins();
-      onInstalled();
-    } catch (e) {
-      toast(`Cannot install ${l.name}: ${errMsg(e)}`, true);
-    }
+    const done = await installListing(l, installed);
     setBusy(false);
+    if (done) onInstalled();
   };
 
   return (
     <li className={rowClass}>
       <Details name={l.name} version={l.version} author={l.author} description={l.description} />
       <Button variant={current ? "secondary" : "primary"} onClick={() => void install()} disabled={busy || current}>
-        {current ? "Installed" : installed ? "Update" : "Install"}
+        {current ? "Installed" : l.newer ? "Update" : "Install"}
       </Button>
     </li>
   );
