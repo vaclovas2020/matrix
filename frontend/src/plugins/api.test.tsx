@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { FS, Term } from "../api";
+import { FS, Shell, Term } from "../api";
 import { useApp } from "../store";
 import * as terminals from "../terminals";
 import { content, entry, remote, target, termTab } from "../test/fixtures";
@@ -79,6 +79,23 @@ it("reads files of the workspace's machine", async () => {
 
   useApp.setState({ conn: null });
   await expect(api.fs.readFile("/repo/a")).rejects.toThrow("Not connected");
+});
+
+it("runs commands where the workspace is", async () => {
+  const api = createAPI("p", []);
+  vi.mocked(Shell.Run).mockResolvedValue({ code: 0, stdout: "out", stderr: "" });
+  expect(await api.exec("docker", ["ps"])).toEqual({ code: 0, stdout: "out", stderr: "" });
+  expect(Shell.Run).toHaveBeenCalledWith("c1", { command: "docker", args: ["ps"], dir: "/repo", stdin: "", timeoutMs: 0 });
+
+  await api.exec("cat", undefined, { cwd: "/tmp", stdin: "hi", timeout: 500 });
+  expect(Shell.Run).toHaveBeenLastCalledWith("c1", { command: "cat", args: [], dir: "/tmp", stdin: "hi", timeoutMs: 500 });
+
+  useApp.setState({ root: null });
+  await api.exec("ls");
+  expect(Shell.Run).toHaveBeenLastCalledWith("c1", { command: "ls", args: [], dir: "", stdin: "", timeoutMs: 0 });
+
+  useApp.setState({ conn: null });
+  await expect(api.exec("ls")).rejects.toThrow("Not connected");
 });
 
 it("tells where the workspace is, also to components", () => {

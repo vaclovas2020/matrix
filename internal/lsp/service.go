@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vaclovas2020/matrix/internal/remotefs"
+	"github.com/vaclovas2020/matrix/internal/shell"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/window"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -227,23 +228,18 @@ func (s *Service) Which(ctx context.Context, connID, command string, paths []str
 	}
 	ctx, cancel := context.WithTimeout(ctx, whichTimeout)
 	defer cancel()
-	script := whichScript(command, paths)
-	var (
-		out   string
-		found bool
-		err   error
-	)
-	if connID == remotefs.LocalID {
-		out, found, err = runLocal(ctx, script)
-	} else {
-		var c *sshconn.Conn
-		if c, err = s.reg.Get(connID); err == nil {
-			out, found, err = runRemote(ctx, c, script)
+	var c *sshconn.Conn
+	if connID != remotefs.LocalID {
+		var err error
+		if c, err = s.reg.Get(connID); err != nil {
+			return "", err
 		}
 	}
-	if err != nil || !found {
+	res, err := shell.Run(ctx, c, whichScript(command, paths), "")
+	if err != nil || res.Code != 0 {
 		return "", err
 	}
+	out := res.Stdout
 	// The profile may print something first.
 	if _, after, ok := strings.Cut(out, whichMarker+"\n"); ok {
 		out = after

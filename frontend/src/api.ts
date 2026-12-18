@@ -14,6 +14,8 @@ export type { Branch, Commit, CommitFile, DeletedBranch, DeletedTag, FileDiff, F
 export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";
 export { Service as LSP } from "../bindings/github.com/vaclovas2020/matrix/internal/lsp";
 export type { ExitEvent as LspExitEvent, MessageEvent as LspMessageEvent } from "../bindings/github.com/vaclovas2020/matrix/internal/lsp";
+export { Service as Shell } from "../bindings/github.com/vaclovas2020/matrix/internal/shell";
+export type { Result as ExecResult } from "../bindings/github.com/vaclovas2020/matrix/internal/shell";
 export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export type { Release, Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/internal/window";

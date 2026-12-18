@@ -200,6 +200,27 @@ await api.fs.readFile("/path"); // { path, content, mtime, size, binary, tooLarg
 `where` is the host's label, or `"this Mac"`. The `fs` calls read the machine of the open
 workspace, and fail when nothing is connected.
 
+### Commands
+
+```js
+const { code, stdout, stderr } = await api.exec("docker", ["ps", "--format", "{{json .}}"], {
+  cwd: "/path",    // the workspace's folder by default (the home folder when none is open)
+  stdin: "…",      // its input, if any
+  timeout: 30000,  // milliseconds; a minute by default, at most ten
+});
+```
+
+`exec` runs a command where the workspace is: on the SSH host when one is connected, else on
+this Mac. The command runs through the user's login shell there, so it finds what their profile
+puts in PATH, such as Homebrew's tools. It isn't run in a terminal, so it can't ask for
+anything. The arguments are passed as they are, without the shell interpreting them. To run a
+pipeline or several commands, run `sh` with `-c` and a script.
+
+A command that fails still resolves: its `code` is its exit status, and 127 means the command
+wasn't found. Whatever the login profile prints is left out of `stdout` and `stderr`, and each
+is cut off at 16 MB. `exec` rejects when nothing is connected, when the command can't be
+started, or when it runs past its timeout, which stops it.
+
 ### Feedback and UI
 
 ```js

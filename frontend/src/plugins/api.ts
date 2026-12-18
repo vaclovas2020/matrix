@@ -2,7 +2,7 @@
 // as they are loaded from their own folder: they use the app's React through it, so their
 // components and hooks work in the app's tree. docs/plugins.md describes it for authors.
 import * as React from "react";
-import { FS, type Entry, type FileContent } from "../api";
+import { FS, Shell, type Entry, type ExecResult, type FileContent } from "../api";
 import { Button, Icon, IconButton, SectionHeader } from "../components/ui";
 import {
   closeTerminal,
@@ -43,6 +43,15 @@ export interface OpenTerminal {
   session?: string;
 }
 
+export interface ExecOptions {
+  /** The folder it runs in: the workspace's folder by default, else the home folder. */
+  cwd?: string;
+  /** Its input. */
+  stdin?: string;
+  /** Milliseconds before it is stopped: a minute by default, at most ten. */
+  timeout?: number;
+}
+
 export interface MatrixPluginAPI {
   /** Goes up when the API changes in a way older plugins may notice. */
   apiVersion: 1;
@@ -73,6 +82,12 @@ export interface MatrixPluginAPI {
   };
   /** Files of the open workspace's machine. Fails when nothing is connected. */
   fs: { listDir(dir: string): Promise<Entry[]>; readFile(path: string): Promise<FileContent> };
+  /**
+   * Runs a command where the workspace is, through the login shell there, and resolves to its
+   * exit status and output. A command that fails resolves too (127: not found); it rejects
+   * when nothing is connected, it can't be started, or it runs too long.
+   */
+  exec(command: string, args?: string[], opts?: ExecOptions): Promise<ExecResult>;
   toast(text: string, error?: boolean): void;
   /** Asks with the given buttons; resolves to the id of the one picked, or null. */
   confirm(title: string, message: string, buttons: DialogButton[]): Promise<string | null>;
@@ -132,6 +147,8 @@ export function createAPI(pluginId: string, disposers: Disposer[]): MatrixPlugin
       listDir: async (dir) => (await FS.ListDir(connId(), dir)) ?? [],
       readFile: async (path) => FS.ReadFile(connId(), path),
     },
+    exec: async (command, args = [], { cwd, stdin = "", timeout = 0 } = {}) =>
+      Shell.Run(connId(), { command, args, dir: cwd ?? useApp.getState().root ?? "", stdin, timeoutMs: timeout }),
     toast,
     confirm: confirmDialog,
   };
