@@ -1,0 +1,74 @@
+name: List a plugin on the marketplace
+description: Ask for a plugin to be listed on marketplace.matrixcode.app.
+title: "List the <name> plugin on the marketplace"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The marketplace links each plugin's zip on a GitHub release of the plugin's own repository. See [Publishing a plugin](https://github.com/vaclovas2020/matrix/blob/main/docs/plugins.md#publishing-a-plugin) for the rules a release must follow. Once a plugin is listed, the marketplace picks up its newer releases by itself.
+  - type: input
+    id: repository
+    attributes:
+      label: Repository
+      description: The plugin's GitHub repository.
+      placeholder: https://github.com/you/matrix-lazygit
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Release
+      description: The published release to list. It must not be a draft or a pre-release.
+      placeholder: https://github.com/you/matrix-lazygit/releases/tag/v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: id
+    attributes:
+      label: Plugin id
+      description: The `id` in plugin.json.
+      placeholder: lazygit
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: The `name` in plugin.json.
+      placeholder: Lazygit
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The `version` in plugin.json, which the release's zip must have.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: min-matrix-version
+    attributes:
+      label: Oldest Matrix it works with
+      description: The `minMatrixVersion` in plugin.json, if it has one, and why it needs that version.
+      placeholder: 1.7.0, for api.exec
+  - type: textarea
+    id: description
+    attributes:
+      label: What it does
+      description: What it adds to Matrix, and what it needs on the machine (such as a command-line tool).
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The release has exactly one `.zip` asset, the plugin, with `plugin.json` at its top or in its single folder.
+          required: true
+        - label: The zip's `plugin.json` has the id and version given above.
+          required: true
+        - label: The zip installs with **Install from File…** in Matrix and works.
+          required: true
+        - label: I won't replace the asset of a release that is out; a new version gets a new release.
+          required: true

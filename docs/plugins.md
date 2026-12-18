@@ -272,7 +272,8 @@ may be up to 4 MB, and each download up to 20 MB.
 
 The marketplace doesn't host the zips: each plugin is a `.zip` attached to a release of its
 own GitHub repository, and the list links that release asset. The list is curated: to have
-a plugin listed, open an issue in this repository with a link to its repository.
+a plugin listed, [open an issue](https://github.com/vaclovas2020/matrix/issues/new?template=marketplace-listing.yml)
+in this repository with the "List a plugin on the marketplace" template.
 
 - Attach the plugin's `.zip` to a published GitHub release, as an asset. A release should
   have only that one `.zip`, or the marketplace can't tell which one is the plugin. GitHub's
