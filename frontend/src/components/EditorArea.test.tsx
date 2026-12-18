@@ -2,13 +2,14 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { About, FS, Git, Term, Updates, type FileDiff } from "../api";
+import { About, FS, Git, Plugins, Term, Updates, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { ABOUT_KEY, CHANGELOG_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
+import { withClaudeCode } from "../test/plugins";
 import { EditorArea } from "./EditorArea";
 
 vi.mock("../monaco-setup", async () => {
@@ -27,6 +28,8 @@ const b = "/repo/b.txt";
 const editor = () => monaco.editor.getEditors()[0];
 // What the build says it is. Asked once per file, so every test gets the same.
 const build = { version: "1.3.0", build: "", wails: "", go: "1.27.5", os: "macOS 27.2", arch: "Intel" };
+
+beforeEach(() => withClaudeCode());
 
 beforeEach(() => {
   vi.mocked(About.Info).mockResolvedValue(build);
@@ -307,6 +310,16 @@ describe("About Matrix", () => {
     // The tab, before the About page's own link to the release notes.
     fireEvent(screen.getAllByText("Release Notes")[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
     expect(useApp.getState().pages).toEqual([ABOUT_KEY]);
+  });
+
+  it("opens the Plugins page in a tab of its own", async () => {
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([]);
+    render(<EditorArea />);
+    act(() => openPage(PLUGINS_KEY));
+    expect(screen.getByRole("heading", { name: "Plugins" })).toBeInTheDocument();
+    expect(await screen.findByText("The marketplace has no plugins yet.")).toBeInTheDocument();
+    // Its tab, before the button that opens a new one.
+    expect(screen.getByText("Plugins", { selector: "span" }).closest("div")!.nextElementSibling).toBe(screen.getByRole("button", { name: "New tab" }));
   });
 
   it("is the only tab when nothing else is open", () => {

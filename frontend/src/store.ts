@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { FS, SSH, Term, basename, errMsg, isInside, uid, type ClaudeSession, type ConnectionInfo, type FileContent } from "./api";
+import { FS, SSH, Term, basename, errMsg, isInside, uid, type ConnectionInfo, type FileContent } from "./api";
 
 /** What the user asked to connect to (host may be a ~/.ssh/config alias). */
 export interface Target {
@@ -10,6 +10,7 @@ export interface Target {
 import * as buffers from "./buffers";
 import * as diffs from "./diffs";
 import { isMarkdown } from "./markdown";
+import { useContributions } from "./plugins/registry";
 import * as terminals from "./terminals";
 
 /** Stands in for an SSH connection when a folder on this Mac is open (id = LocalID in Go). */
@@ -40,8 +41,12 @@ export interface TermTab {
   exited: boolean;
   /** Where the tab is shown: the bottom panel, or the main area next to the file tabs. */
   place: TermPlace;
-  /** The Claude Code session the terminal resumed. */
+  /** The session the terminal resumed, such as a Claude Code session's id. */
   session?: string;
+  /** The tab's icon, if not the terminal's: a built-in icon's name or an SVG path. */
+  icon?: string;
+  /** What runs in it, for the plugin that opened it, e.g. "claude". */
+  tag?: string;
 }
 
 /** How a file changed, shown in the main area: in a commit, or not committed yet. */
@@ -57,9 +62,8 @@ export interface DiffTab {
   staged: boolean;
 }
 
-export type SidebarView = "files" | "git" | "claude";
-
-const sidebarViews: SidebarView[] = ["files", "git", "claude"];
+/** "files", "git", or the id of a view a plugin added. */
+export type SidebarView = string;
 
 export type TermPlace = "panel" | "editor";
 
@@ -67,11 +71,12 @@ export type TermPlace = "panel" | "editor";
 export const termKey = (id: string) => `term:${id}`;
 
 /** Tabs of the main area with one of the app's own pages. A page's name is its tab's key. */
-export type Page = "about" | "changelog";
+export type Page = "about" | "changelog" | "plugins";
 export const ABOUT_KEY: Page = "about";
 export const CHANGELOG_KEY: Page = "changelog";
+export const PLUGINS_KEY: Page = "plugins";
 
-const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes" };
+const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes", plugins: "Plugins" };
 
 /** Whether a tab's key is a page's. */
 export const isPage = (key: string | null): key is Page => !!key && key in pageTitles;
@@ -301,7 +306,8 @@ export async function openFolder(conn: ConnectionInfo, path: string) {
   if (!session) return;
   restoringTabs++;
   try {
-    set({ sidebarView: sidebarViews.includes(session.sidebarView) ? session.sidebarView : "files", sidebarOpen: session.sidebarOpen !== false });
+    // A plugin's view may come once the plugin is loaded; until then the sidebar shows the files.
+    set({ sidebarView: typeof session.sidebarView === "string" ? session.sidebarView : "files", sidebarOpen: session.sidebarOpen !== false });
     // Its shells are gone: an open panel gets a new one in this workspace.
     if (typeof session.terminalOpen === "boolean") toggleTerminal(session.terminalOpen);
     await restoreTabs(conn, path, session);
@@ -899,12 +905,23 @@ export function toggleTerminal(open = !get().terminalOpen) {
 const showTerm = (id: string, place: TermPlace) =>
   place === "editor" ? { active: termKey(id) } : { activeTerm: id, terminalOpen: true };
 
-export async function newTerminal(
-  kind: "local" | "remote",
-  command?: string,
-  place: TermPlace = "panel",
-  opts: { title?: string; session?: string } = {},
-) {
+/** Makes a terminal the current tab of its area, and focuses it. */
+export function showTerminal(id: string) {
+  const tab = get().terms.find((t) => t.id === id);
+  if (!tab) return;
+  set(showTerm(id, tab.place));
+  terminals.focus(id);
+}
+
+/** What newTerminal gives the tab besides its command. */
+export interface TermOptions {
+  title?: string;
+  session?: string;
+  icon?: string;
+  tag?: string;
+}
+
+export async function newTerminal(kind: "local" | "remote", command?: string, place: TermPlace = "panel", opts: TermOptions = {}) {
   const { root } = get();
   const conn = remoteConn(get());
   if (kind === "remote" && !conn) {
@@ -913,9 +930,19 @@ export async function newTerminal(
   }
   const id = uid();
   const n = get().terms.filter((t) => t.kind === kind).length + 1;
-  const base = command ? "claude" : kind === "remote" ? (conn?.label ?? "remote") : "local";
+  // A command's tab is named after the program it runs.
+  const base = command ? command.trim().split(/\s+/)[0] : kind === "remote" ? (conn?.label ?? "remote") : "local";
   const title = opts.title ?? `${base}${n > 1 && !command ? ` (${n})` : ""}`;
-  const tab: TermTab = { id, kind, title, exited: false, place, ...(opts.session && { session: opts.session }) };
+  const tab: TermTab = {
+    id,
+    kind,
+    title,
+    exited: false,
+    place,
+    ...(opts.session && { session: opts.session }),
+    ...(opts.icon && { icon: opts.icon }),
+    ...(opts.tag && { tag: opts.tag }),
+  };
   const { cols, rows } = terminals.create(id, (unexpected) => (unexpected ? markExited(id) : closeExited(id)));
   set((s) => ({ terms: [...s.terms, tab], ...showTerm(id, place) }));
   try {
@@ -1037,96 +1064,21 @@ export function closeBlank(key: string) {
   });
 }
 
-/** What a blank tab, or the main area with no tabs, offers to open. */
-export type NewSession = "shell" | "claude";
+/**
+ * What a blank tab, or the main area with no tabs, offers to open: a shell, or the id of a
+ * session option a plugin added.
+ */
+export type NewSession = string;
 
-/** Opens a terminal in the main area, where new terminals run: a shell, or Claude Code. */
+/** Opens a terminal in the main area, where new terminals run: a shell, or what a plugin offers. */
 export function openInMain(what: NewSession) {
-  return newTerminal(defaultTermKind(), what === "claude" ? "claude" : undefined, "editor");
+  const option = what === "shell" ? undefined : useContributions.getState().sessionOptions.find((o) => o.id === what);
+  if (option) return Promise.resolve(option.run());
+  return newTerminal(defaultTermKind(), undefined, "editor");
 }
 
 /** Replaces a blank tab with a terminal in the main area (see openInMain). */
 export function openFromBlank(key: string, what: NewSession) {
   set((s) => ({ blanks: s.blanks.filter((k) => k !== key) }));
   return openInMain(what);
-}
-
-/** Opens Claude Code in a new terminal: on the remote host when connected, else locally. */
-export function openClaude(place: TermPlace = "panel") {
-  return newTerminal(defaultTermKind(), "claude", place);
-}
-
-/** Whether a terminal tab runs Claude Code. */
-export const isClaudeTab = (t: TermTab) => !!t.session || t.title.startsWith("claude");
-
-/**
- * Continues a Claude Code session of the open folder in a tab of the main area, or shows the
- * tab already running it. It runs where the session was listed from: the remote host when connected.
- */
-export function resumeClaude(session: Pick<ClaudeSession, "id" | "title">) {
-  const open = get().terms.find((t) => t.session === session.id && !t.exited);
-  if (open) {
-    set(showTerm(open.id, open.place));
-    terminals.focus(open.id);
-    return Promise.resolve();
-  }
-  return newTerminal(defaultTermKind(), `claude --resume ${session.id}`, "editor", { title: session.title, session: session.id });
-}
-
-/** Running tabs of Claude Code where the open folder is: all of them, or those resuming `session`. */
-const claudeTabs = (session?: string) =>
-  get().terms.filter((t) => !t.exited && t.kind === defaultTermKind() && (session ? t.session === session : isClaudeTab(t)));
-
-/**
- * Deletes a Claude Code session of the open folder, once the user agrees; a tab running it is
- * closed first, so it doesn't write the session again. Resolves to whether it was deleted.
- */
-export async function removeClaudeSession(session: Pick<ClaudeSession, "id" | "title">): Promise<boolean> {
-  const { conn, root } = get();
-  if (!conn || !root) return false;
-  const tabs = claudeTabs(session.id);
-  const choice = await confirmDialog(
-    "Remove Claude session?",
-    `“${session.title}” is deleted and can't be resumed any more.${tabs.length ? " Its tab is closed." : ""}`,
-    [
-      { id: "remove", label: "Remove", danger: true },
-      { id: "cancel", label: "Cancel", primary: true },
-    ],
-  );
-  if (choice !== "remove") return false;
-  for (const t of tabs) closeTerminal(t.id);
-  try {
-    await FS.DeleteClaudeSession(conn.id, root, session.id);
-    return true;
-  } catch (e) {
-    toast(`Cannot remove the session: ${errMsg(e)}`, true);
-    return false;
-  }
-}
-
-/** Deletes every Claude Code session of the open folder, once the user agrees, closing Claude tabs first. */
-export async function removeAllClaudeSessions(): Promise<boolean> {
-  const { conn, root } = get();
-  if (!conn || !root) return false;
-  const tabs = claudeTabs();
-  const choice = await confirmDialog(
-    "Remove all Claude sessions?",
-    `Every Claude session of ${basename(root)} is deleted and can't be resumed any more.${
-      tabs.length ? ` ${tabs.length === 1 ? "The open Claude tab is" : `The ${tabs.length} open Claude tabs are`} closed.` : ""
-    }`,
-    [
-      { id: "remove", label: "Remove All", danger: true },
-      { id: "cancel", label: "Cancel", primary: true },
-    ],
-  );
-  if (choice !== "remove") return false;
-  for (const t of tabs) closeTerminal(t.id);
-  try {
-    const n = await FS.DeleteClaudeSessions(conn.id, root);
-    toast(`Removed ${n} Claude session${n === 1 ? "" : "s"}.`);
-  } catch (e) {
-    toast(`Cannot remove all sessions: ${errMsg(e)}`, true);
-  }
-  // Some may be gone even when others failed.
-  return true;
 }

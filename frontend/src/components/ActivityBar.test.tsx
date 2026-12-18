@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Application } from "@wailsio/runtime";
 import { beforeEach, expect, it, vi } from "vitest";
-import { ABOUT_KEY, CHANGELOG_KEY, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, useApp } from "../store";
+import { withClaudeCode } from "../test/plugins";
 import { checkForUpdates } from "../updates";
 import { ActivityBar } from "./ActivityBar";
 
@@ -36,11 +37,17 @@ it("hides and shows the sidebar without changing the view", async () => {
   expect(useApp.getState()).toMatchObject({ sidebarView: "git", sidebarOpen: true });
 });
 
-it("shows the Claude sessions", async () => {
+it("shows the views of plugins after its own", async () => {
+  const off = withClaudeCode();
   render(<ActivityBar />);
+  expect(screen.getAllByRole("button", { pressed: false }).map((b) => b.title).slice(0, 2)).toEqual(["Git", "Claude"]);
   await userEvent.click(screen.getByRole("button", { name: "Claude" }));
   expect(useApp.getState()).toMatchObject({ sidebarView: "claude", sidebarOpen: true });
   expect(pressed()).toEqual(["Claude"]);
+  // Once the plugin is disabled, its view goes and the files are shown.
+  act(off);
+  expect(screen.queryByRole("button", { name: "Claude" })).not.toBeInTheDocument();
+  expect(pressed()).toEqual(["Files"]);
 });
 
 const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Menu" }));
@@ -54,7 +61,7 @@ it("opens the Matrix menu below the sidebar button", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
   await openMenu();
   expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "true");
-  expect(items()).toEqual(["About Matrix", "Release Notes…", "Check for Updates…", "-", "Quit Matrix"]);
+  expect(items()).toEqual(["About Matrix", "Release Notes…", "Plugins…", "Check for Updates…", "-", "Quit Matrix"]);
   await openMenu();
   expect(screen.queryByRole("menu")).toBeNull();
 });
@@ -63,7 +70,7 @@ it("offers to restart once an update is ready", async () => {
   useApp.setState((s) => ({ update: { ...s.update, ready: "1.6.0" } }));
   render(<ActivityBar />);
   await openMenu();
-  expect(items()).toEqual(["About Matrix", "Release Notes…", "Restart to Update…", "-", "Quit Matrix"]);
+  expect(items()).toEqual(["About Matrix", "Release Notes…", "Plugins…", "Restart to Update…", "-", "Quit Matrix"]);
   await userEvent.click(screen.getByRole("menuitem", { name: "Restart to Update…" }));
   expect(checkForUpdates).toHaveBeenCalledOnce();
 });
@@ -79,6 +86,8 @@ it("runs the item picked and closes", async () => {
   expect(useApp.getState().active).toBe(ABOUT_KEY);
   await pick("Release Notes…");
   expect(useApp.getState().active).toBe(CHANGELOG_KEY);
+  await pick("Plugins…");
+  expect(useApp.getState().active).toBe(PLUGINS_KEY);
   await pick("Check for Updates…");
   expect(checkForUpdates).toHaveBeenCalledOnce();
   await pick("Quit Matrix");

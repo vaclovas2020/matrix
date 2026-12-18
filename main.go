@@ -7,6 +7,7 @@ import (
 	"github.com/vaclovas2020/matrix/internal/about"
 	"github.com/vaclovas2020/matrix/internal/git"
 	"github.com/vaclovas2020/matrix/internal/menu"
+	"github.com/vaclovas2020/matrix/internal/plugins"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/terminal"
@@ -34,6 +35,8 @@ const (
 	EventAbout = "menu:about"
 	// EventReleaseNotes is sent to the window that shows the release notes.
 	EventReleaseNotes = "menu:release-notes"
+	// EventPlugins is sent to the window that shows the Plugins page.
+	EventPlugins = "menu:plugins"
 	// EventCheckForUpdates is emitted when the user picks "Check for Updates…" in the menu,
 	// or "Restart to Update…" once an update is ready.
 	EventCheckForUpdates = "menu:check-updates"
@@ -54,6 +57,7 @@ const (
 func init() {
 	application.RegisterEvent[string](EventAbout)
 	application.RegisterEvent[string](EventReleaseNotes)
+	application.RegisterEvent[string](EventPlugins)
 	application.RegisterEvent[string](EventCheckForUpdates)
 	application.RegisterEvent[string](EventUndo)
 	application.RegisterEvent[string](EventRedo)
@@ -72,6 +76,15 @@ const newWindowOffset = 28
 // Windows other than the first load this URL. The first one reopens the last workspace.
 const newWindowURL = "/?new"
 
+// builtinPlugins are the plugins that come with Matrix. The frontend has their code
+// (frontend/src/plugins); they can be disabled but not uninstalled.
+var builtinPlugins = []plugins.Manifest{{
+	ID:          "claude-code",
+	Name:        "Claude Code",
+	Description: "Runs Claude Code in a terminal, and lists the Claude sessions of the open folder in the sidebar to continue or remove them.",
+	Author:      "Matrix",
+}}
+
 // windowOwner is a service that ends what a window started when the window closes.
 type windowOwner interface{ WindowClosed(windowID uint) }
 
@@ -82,6 +95,7 @@ func main() {
 	windows := window.NewService()
 	updates := update.NewService(version)
 	files := remotefs.NewService(reg)
+	plugs := plugins.NewService(version, builtinPlugins)
 	layout := openLayout()
 	menus := menu.NewService(func() []string {
 		var aliases []string
@@ -103,13 +117,14 @@ func main() {
 			application.NewService(windows),
 			application.NewService(menus),
 			application.NewService(about.NewService(version)),
+			application.NewService(plugs),
 		},
 		// Windows with unsaved files are asked first, one by one.
 		ShouldQuit: windows.ShouldQuit,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
-			// Images shown in tabs.
-			Middleware: remotefs.ImageMiddleware(files),
+			// Images shown in tabs, and the files of installed plugins.
+			Middleware: application.ChainMiddleware(remotefs.ImageMiddleware(files), plugins.Middleware(plugs)),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -283,6 +298,9 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	})
 	appSub.Add("Release Notes…").OnClick(func(*application.Context) {
 		showTab(app, EventReleaseNotes)
+	})
+	appSub.Add("Plugins…").OnClick(func(*application.Context) {
+		showTab(app, EventPlugins)
 	})
 	// Once an update is ready, the item restarts into it, which the window asks about.
 	updateItem := appSub.Add(updates.MenuLabel()).OnClick(func(*application.Context) {

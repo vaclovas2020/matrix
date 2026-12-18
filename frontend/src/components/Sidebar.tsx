@@ -2,8 +2,8 @@ import { useState } from "react";
 import { basename } from "../api";
 import { reconnect } from "../connect";
 import { refreshStatus } from "../git";
+import { shownView, useContributions } from "../plugins/registry";
 import { disconnect, isLocal, openLocal, refreshTree, useApp } from "../store";
-import { ClaudePanel } from "./ClaudePanel";
 import { ConnectionPanel, FolderPicker } from "./ConnectionPanel";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
@@ -11,7 +11,12 @@ import { Button, IconButton, SectionHeader } from "./ui";
 
 export function Sidebar() {
   const open = useApp((s) => s.sidebarOpen);
-  const view = useApp((s) => s.sidebarView);
+  const pluginViews = useContributions((s) => s.sidebarViews);
+  const view = shownView(
+    useApp((s) => s.sidebarView),
+    pluginViews,
+  );
+  const pluginView = pluginViews.find((v) => v.id === view);
   const lost = useApp((s) => !s.conn && !!s.root);
   return (
     // Hidden rather than removed, so the file tree keeps its expanded folders.
@@ -25,9 +30,9 @@ export function Sidebar() {
           <GitPanel />
         </div>
       )}
-      {view === "claude" && (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <ClaudePanel />
+      {pluginView && (
+        <div key={pluginView.id} className="flex min-h-0 flex-1 flex-col">
+          {pluginView.render()}
         </div>
       )}
     </div>

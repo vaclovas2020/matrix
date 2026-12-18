@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { FS, SSH, type ConnectResult } from "../api";
 import { useApp } from "../store";
 import { entry, remote, target } from "../test/fixtures";
+import { withClaudeCode } from "../test/plugins";
 import { Sidebar } from "./Sidebar";
 
 vi.mock("../buffers");
@@ -24,6 +25,18 @@ it("leads from connecting, to picking a folder, to its files", async () => {
   useApp.setState({ root: "/work/repo" });
   expect(await screen.findByTitle("/work/repo/a.txt")).toBeInTheDocument();
   expect(screen.getByText("repo")).toBeInTheDocument();
+});
+
+it("shows a plugin's view, or the files while it isn't there", async () => {
+  vi.mocked(FS.ClaudeSessions).mockResolvedValue([]);
+  useApp.setState({ conn: remote, target, root: "/work/repo", sidebarView: "claude" });
+  render(<Sidebar />);
+  expect(await screen.findByTitle("/work/repo/a.txt")).toBeInTheDocument();
+  const off = withClaudeCode();
+  expect(await screen.findByText("No Claude sessions in this folder yet.")).toBeInTheDocument();
+  act(off);
+  expect(screen.queryByText("Claude sessions")).not.toBeInTheDocument();
+  expect(screen.getByTitle("/work/repo/a.txt")).toBeVisible();
 });
 
 it("disconnects from a host", async () => {

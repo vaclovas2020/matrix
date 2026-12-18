@@ -10,7 +10,6 @@ import {
   closePage,
   closeTerminal,
   hasWorkspace,
-  isClaudeTab,
   isEditable,
   moveTerminal,
   openBlank,
@@ -28,6 +27,7 @@ import { useAboutInfo, versionLabel } from "../about";
 import { AboutView } from "./AboutView";
 import { BlankView, NewSessionOptions } from "./BlankView";
 import { ChangelogView } from "./ChangelogView";
+import { PluginsView } from "./PluginsView";
 import { DiffView, diffTitle } from "./DiffView";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { ImageView } from "./ImageView";
@@ -123,6 +123,7 @@ export function EditorArea() {
         {activeDiff && <DiffView tab={activeDiff} />}
         {activePage === "about" && <AboutView />}
         {activePage === "changelog" && <ChangelogView />}
+        {activePage === "plugins" && <PluginsView />}
         {activeBlank && <BlankView tabKey={activeBlank} />}
         {!activeFile && !activeTerm && !activeDiff && !activePage && !activeBlank && <EmptyState />}
         {terms.map((t) => (
@@ -250,7 +251,7 @@ function TermTabButton({ tab, active }: { tab: TermTab; active: boolean }) {
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
-      <Icon name={isClaudeTab(tab) ? "sparkle" : "terminal"} className="size-3.5" />
+      <Icon name={tab.icon ?? "terminal"} className="size-3.5" />
       <span className={`truncate ${tab.exited ? "line-through opacity-60" : ""}`}>{tab.title}</span>
       <button
         className={button}
@@ -337,7 +338,7 @@ function CodeEditor({ path }: { path: string | null }) {
 
 /**
  * The main area with no tabs: the version, what to do next, and in an open folder, a new
- * terminal or Claude Code session.
+ * terminal or what plugins offer.
  */
 function EmptyState() {
   const conn = useApp((s) => s.conn);

@@ -18,6 +18,8 @@ export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/i
 export { Service as Menu } from "../bindings/github.com/vaclovas2020/matrix/internal/menu";
 export { Service as About } from "../bindings/github.com/vaclovas2020/matrix/internal/about";
 export type { Info as AboutInfo } from "../bindings/github.com/vaclovas2020/matrix/internal/about";
+export { Service as Plugins } from "../bindings/github.com/vaclovas2020/matrix/internal/plugins";
+export type { Candidate as PluginCandidate, Listing as PluginListing, Plugin } from "../bindings/github.com/vaclovas2020/matrix/internal/plugins";
 export * as AppEvents from "../bindings/events";
 
 /** Extracts a readable message from a rejected Wails call. */

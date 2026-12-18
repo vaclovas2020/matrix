@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import * as terminals from "../terminals";
-import { closeTerminal, isClaudeTab, moveTerminal, newTerminal, openClaude, remoteConn, toggleTerminal, useApp, type TermPlace, type TermTab } from "../store";
+import { PluginButton } from "../plugins/PluginButton";
+import { useContributions } from "../plugins/registry";
+import { closeTerminal, moveTerminal, newTerminal, remoteConn, toggleTerminal, useApp, type TermPlace, type TermTab } from "../store";
 import { Icon, IconButton } from "./ui";
 
 export function TerminalPanel() {
@@ -9,6 +11,7 @@ export function TerminalPanel() {
   const activeTerm = useApp((s) => s.activeTerm);
   const conn = useApp(remoteConn);
   const [menuOpen, setMenuOpen] = useState(false);
+  const buttons = useContributions((s) => s.terminalButtons);
 
   return (
     <div className="relative flex h-full flex-col bg-app">
@@ -18,14 +21,14 @@ export function TerminalPanel() {
             <TermTabButton key={t.id} tab={t} active={t.id === activeTerm} />
           ))}
         </div>
-        <button
-          className="no-drag mx-1 flex items-center gap-1 rounded px-2 py-0.5 text-[12px] text-fg-muted hover:bg-hover hover:text-fg"
-          title={conn ? "Run Claude Code on the remote host" : "Run Claude Code locally"}
-          onClick={() => void openClaude()}
-        >
-          <Icon name="sparkle" className="size-3.5 text-orange-400" />
-          Claude Code
-        </button>
+        {buttons.map((b) => (
+          <PluginButton
+            key={b.id}
+            item={b}
+            className="no-drag mx-1 flex items-center gap-1 rounded px-2 py-0.5 text-[12px] text-fg-muted hover:bg-hover hover:text-fg"
+            iconClass="size-3.5"
+          />
+        ))}
         <div className="relative">
           <IconButton icon="plus" title="New terminal" onClick={() => setMenuOpen((o) => !o)} />
           {menuOpen && (
@@ -87,7 +90,7 @@ function TermTabButton({ tab, active }: { tab: TermTab; active: boolean }) {
         active ? "border-status text-fg" : "border-transparent text-fg-muted hover:text-fg"
       }`}
     >
-      <Icon name={isClaudeTab(tab) ? "sparkle" : "terminal"} className="size-3.5" />
+      <Icon name={tab.icon ?? "terminal"} className="size-3.5" />
       <span className={tab.exited ? "line-through opacity-60" : ""}>{tab.title}</span>
       <span className="text-[10px] text-fg-muted uppercase">{tab.kind === "local" ? "local" : ""}</span>
       <button

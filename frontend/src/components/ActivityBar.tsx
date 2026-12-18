@@ -1,13 +1,14 @@
 import { Application } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
-import { ABOUT_KEY, CHANGELOG_KEY, openPage, selectSidebarView, toggleSidebar, useApp, type SidebarView } from "../store";
+import { shownView, useContributions } from "../plugins/registry";
+import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, openPage, selectSidebarView, toggleSidebar, useApp } from "../store";
 import { checkForUpdates } from "../updates";
-import { Icon, type IconName } from "./ui";
+import { Icon, type IconSpec } from "./ui";
 
-const views: { view: SidebarView; icon: IconName; title: string }[] = [
-  { view: "files", icon: "folder", title: "Files" },
-  { view: "git", icon: "branch", title: "Git" },
-  { view: "claude", icon: "sparkle", title: "Claude" },
+/** The views that are always there; plugins add theirs after them. */
+const coreViews: { id: string; icon: IconSpec; title: string }[] = [
+  { id: "files", icon: "folder", title: "Files" },
+  { id: "git", icon: "branch", title: "Git" },
 ];
 
 /**
@@ -17,6 +18,7 @@ const views: { view: SidebarView; icon: IconName; title: string }[] = [
 const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } | null)[] => [
   { label: "About Matrix", run: () => openPage(ABOUT_KEY) },
   { label: "Release Notes…", run: () => openPage(CHANGELOG_KEY) },
+  { label: "Plugins…", run: () => openPage(PLUGINS_KEY) },
   // Restarts into an update that is ready, once the user agrees.
   { label: updateReady ? "Restart to Update…" : "Check for Updates…", run: () => checkForUpdates() },
   null,
@@ -28,21 +30,25 @@ const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } 
  * Matrix menu.
  */
 export function ActivityBar() {
-  const view = useApp((s) => s.sidebarView);
+  const pluginViews = useContributions((s) => s.sidebarViews);
+  const view = shownView(
+    useApp((s) => s.sidebarView),
+    pluginViews,
+  );
   const open = useApp((s) => s.sidebarOpen);
   const button = "relative grid h-11 w-full place-items-center hover:text-fg";
   return (
     <nav className="flex w-11 shrink-0 flex-col border-r border-line bg-panel-2">
-      {views.map((v) => {
-        const active = open && v.view === view;
+      {[...coreViews, ...pluginViews].map((v) => {
+        const active = open && v.id === view;
         return (
           <button
-            key={v.view}
+            key={v.id}
             type="button"
             title={v.title}
             aria-label={v.title}
             aria-pressed={active}
-            onClick={() => selectSidebarView(v.view)}
+            onClick={() => selectSidebarView(v.id)}
             className={`${button} ${active ? "text-fg" : "text-fg-muted"}`}
           >
             {active && <span className="absolute inset-y-0 left-0 w-0.5 bg-status" />}

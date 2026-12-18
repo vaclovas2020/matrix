@@ -5,6 +5,7 @@ import { Term } from "../api";
 import { useApp } from "../store";
 import * as terminals from "../terminals";
 import { remote, target, termTab } from "../test/fixtures";
+import { withClaudeCode } from "../test/plugins";
 import { TermDropZone, TerminalPanel } from "./TerminalPanel";
 
 vi.mock("../buffers");
@@ -69,10 +70,21 @@ describe("opening terminals", () => {
   });
 
   it("runs Claude Code where the workspace is", async () => {
+    const off = withClaudeCode();
     render(<TerminalPanel />);
     await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
     expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", cwd: "/repo", command: "claude" }));
-    expect(useApp.getState().terms[0].title).toBe("claude");
+    expect(useApp.getState().terms[0]).toMatchObject({ title: "claude", place: "panel", icon: "sparkle" });
+    act(off);
+    expect(screen.queryByRole("button", { name: "Claude Code" })).not.toBeInTheDocument();
+  });
+
+  it("shows a tab's own icon", () => {
+    useApp.setState({ terms: [termTab("one", { icon: "sparkle" }), termTab("two")] });
+    render(<TerminalPanel />);
+    const paths = [...document.querySelectorAll("[draggable]")].map((tab) => tab.querySelector("path")!.getAttribute("d"));
+    expect(paths[0]).toMatch(/^M8 2l1.4/);
+    expect(paths[1]).toMatch(/^M2.5 3h11v10/);
   });
 });
 
