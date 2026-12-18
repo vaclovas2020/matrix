@@ -268,6 +268,19 @@ The Plugins page lists what `https://marketplace.matrixcode.app/api/v1/plugins` 
 The list is read when the Plugins page opens, and again when the user clicks Refresh. It
 may be up to 4 MB, and each download up to 20 MB.
 
+### Updates
+
+When the marketplace lists a newer `version` of an installed plugin, the plugin's row on
+the Plugins page offers **Update to x.y.z**, and so does its listing. Versions are
+compared as `major.minor.patch`; a listed version that is the same as or older than the
+installed one is never offered.
+
+Matrix also checks for updates in the background, 20 seconds after it starts and then
+every 6 hours, and installs every newer version it finds with the same checks as a
+manual install. Each open window then loads the new version and says which plugins were
+updated. **Update plugins automatically** on the Plugins page turns this off; the setting
+is kept in `plugins.json` as `"autoUpdate": false`.
+
 ### Publishing a plugin
 
 The marketplace doesn't host the zips: each plugin is a `.zip` attached to a release of its

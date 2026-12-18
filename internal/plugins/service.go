@@ -19,11 +19,16 @@ import (
 )
 
 // EventChanged is sent to every window when a plugin is installed, uninstalled, enabled or
-// disabled, so each one loads or unloads it.
+// disabled, so each one loads or unloads it, and when plugin settings change.
 const EventChanged = "plugins:changed"
+
+// EventUpdated is sent to every window when plugins were updated in the background, with
+// each one's name and new version, such as "Go 1.3.0".
+const EventUpdated = "plugins:updated"
 
 func init() {
 	application.RegisterEvent[string](EventChanged)
+	application.RegisterEvent[[]string](EventUpdated)
 }
 
 // Plugin is a plugin as the Plugins page lists it.
@@ -46,6 +51,9 @@ type Candidate struct {
 // settings is what plugins.json keeps.
 type settings struct {
 	Disabled []string `json:"disabled"`
+	// AutoUpdate is whether newer versions from the marketplace are installed in the
+	// background; missing means yes.
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // Service lists, installs, uninstalls, enables and disables plugins.
@@ -58,12 +66,22 @@ type Service struct {
 	// marketplace is the marketplace's base URL, and client what fetches from it.
 	marketplace string
 	client      *http.Client
-	// changed tells the windows a plugin changed; pick asks for a plugin to install.
+	// changed tells the windows a plugin changed; updated tells them which plugins were
+	// updated in the background; pick asks for a plugin to install.
 	changed func()
+	updated func(names []string)
 	pick    func(ctx context.Context) (string, error)
+	// firstCheck and checkEvery are when the marketplace is checked for updates: first
+	// after start, then again and again. stop ends those checks.
+	firstCheck, checkEvery time.Duration
+	stop                   context.CancelFunc
 
-	mu       sync.Mutex
-	disabled map[string]bool
+	// installMu keeps installs from the marketplace one at a time.
+	installMu sync.Mutex
+
+	mu         sync.Mutex
+	disabled   map[string]bool
+	autoUpdate bool
 }
 
 // NewService keeps plugins in the user's config folder, next to the window state. version is
@@ -83,8 +101,12 @@ func newService(version string, builtins []Manifest, base string) *Service {
 		marketplace: DefaultMarketplace,
 		client:      &http.Client{Timeout: 60 * time.Second},
 		changed:     func() { window.Emit(nil, EventChanged, "") },
+		updated:     func(names []string) { window.Emit(nil, EventUpdated, names) },
 		pick:        pickFile,
+		firstCheck:  20 * time.Second,
+		checkEvery:  6 * time.Hour,
 		disabled:    map[string]bool{},
+		autoUpdate:  true,
 	}
 	if base != "" {
 		s.dir = filepath.Join(base, "plugins")
@@ -107,6 +129,9 @@ func (s *Service) loadSettings() {
 	for _, id := range st.Disabled {
 		s.disabled[id] = true
 	}
+	if st.AutoUpdate != nil {
+		s.autoUpdate = *st.AutoUpdate
+	}
 }
 
 // saveSettings writes plugins.json; s.mu is held.
@@ -115,6 +140,9 @@ func (s *Service) saveSettings() error {
 		return errors.New("there is no folder to keep the setting in")
 	}
 	st := settings{Disabled: []string{}}
+	if !s.autoUpdate {
+		st.AutoUpdate = new(bool)
+	}
 	for id, off := range s.disabled {
 		if off {
 			st.Disabled = append(st.Disabled, id)
@@ -211,6 +239,28 @@ func (s *Service) SetEnabled(id string, enabled bool) error {
 	s.disabled[id] = !enabled
 	if err := s.saveSettings(); err != nil {
 		s.disabled[id] = before
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+// AutoUpdate reports whether newer versions of installed plugins are installed from the
+// marketplace in the background.
+func (s *Service) AutoUpdate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.autoUpdate
+}
+
+// SetAutoUpdate turns background updates of installed plugins on or off.
+func (s *Service) SetAutoUpdate(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := s.autoUpdate
+	s.autoUpdate = on
+	if err := s.saveSettings(); err != nil {
+		s.autoUpdate = before
 		return err
 	}
 	s.changed()

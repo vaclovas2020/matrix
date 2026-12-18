@@ -7,7 +7,7 @@ import { createAPI, type Disposer, type PluginModule } from "./api";
 import claudeCode from "./claude-code";
 import go from "./go";
 import { removeContributions } from "./registry";
-import { PLUGINS_KEY, openPage } from "../store";
+import { PLUGINS_KEY, openPage, toast } from "../store";
 
 /** The plugins that are part of the app, by id; Go lists them as built-in. */
 export const builtins: Record<string, PluginModule> = { "claude-code": claudeCode, go };
@@ -117,6 +117,11 @@ export function startPlugins() {
   if (!started) {
     started = true;
     Events.On(AppEvents.PluginsChanged, () => void syncPlugins());
+    // Plugins updated from the marketplace in the background.
+    Events.On(AppEvents.PluginsUpdated, (ev) => {
+      const names = ev.data ?? [];
+      if (names.length) toast(`Updated ${names.join(", ")}.`);
+    });
     // Matrix › Plugins…
     Events.On(AppEvents.MenuPlugins, () => openPage(PLUGINS_KEY));
   }

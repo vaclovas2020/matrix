@@ -114,6 +114,11 @@ export const MenuUndo = "menu:undo";
 export const PluginsChanged = "plugins:changed";
 
 /**
+ * Name of the custom event "plugins:updated".
+ */
+export const PluginsUpdated = "plugins:updated";
+
+/**
  * Name of the custom event "ssh:disconnected".
  */
 export const SshDisconnected = "ssh:disconnected";

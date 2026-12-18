@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AutoUpdate reports whether newer versions of installed plugins are installed from the
+ * marketplace in the background.
+ */
+export function AutoUpdate(): $CancellablePromise<boolean> {
+    return $Call.ByID(339564433);
+}
+
+/**
  * Catalogue lists the plugins the marketplace offers, and which of them are installed.
  */
 export function Catalogue(): $CancellablePromise<$models.Listing[] | null> {
@@ -62,6 +70,13 @@ export function PickFile(): $CancellablePromise<string> {
 }
 
 /**
+ * SetAutoUpdate turns background updates of installed plugins on or off.
+ */
+export function SetAutoUpdate(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3652582187, on);
+}
+
+/**
  * SetEnabled turns a plugin on or off, in every window.
  */
 export function SetEnabled(id: string, enabled: boolean): $CancellablePromise<void> {
@@ -73,4 +88,12 @@ export function SetEnabled(id: string, enabled: boolean): $CancellablePromise<vo
  */
 export function Uninstall(id: string): $CancellablePromise<void> {
     return $Call.ByID(3311432487, id);
+}
+
+/**
+ * UpdateAll installs the marketplace's newer versions of the installed plugins. It goes on
+ * past a plugin that fails, and returns the plugins it updated and why the others failed.
+ */
+export function UpdateAll(): $CancellablePromise<$models.Plugin[] | null> {
+    return $Call.ByID(708769553);
 }

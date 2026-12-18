@@ -41,6 +41,8 @@ type Listing struct {
 	SHA256      string `json:"sha256"`
 	// Installed is the version of this plugin installed already, or "".
 	Installed string `json:"installed"`
+	// Newer is whether this version is newer than the one installed.
+	Newer bool `json:"newer"`
 }
 
 // Catalogue lists the plugins the marketplace offers, and which of them are installed.
@@ -52,9 +54,16 @@ func (s *Service) Catalogue() ([]Listing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range list {
-		list[i].Installed = s.installedVersion(list[i].ID)
+		s.markInstalled(&list[i])
 	}
 	return list, nil
+}
+
+// markInstalled sets which version of a listing is installed, and whether the listing is
+// newer; s.mu is held.
+func (s *Service) markInstalled(l *Listing) {
+	l.Installed = s.installedVersion(l.ID)
+	l.Newer = l.Installed != "" && l.Installed != "?" && compareVersions(l.Version, l.Installed) > 0
 }
 
 func (s *Service) fetchCatalogue() ([]Listing, error) {
@@ -76,7 +85,7 @@ func (s *Service) fetchCatalogue() ([]Listing, error) {
 	list := []Listing{}
 	for _, l := range body.Plugins {
 		if validID(l.ID) && versionPattern.MatchString(l.Version) && strings.TrimSpace(l.Name) != "" && l.Download != "" && !s.isBuiltin(l.ID) {
-			l.Installed = ""
+			l.Installed, l.Newer = "", false
 			list = append(list, l)
 		}
 	}
@@ -87,6 +96,8 @@ func (s *Service) fetchCatalogue() ([]Listing, error) {
 // replacing any version installed before. The download must match the listed digest and be
 // the plugin and version listed.
 func (s *Service) InstallFromMarketplace(id string) (Plugin, error) {
+	s.installMu.Lock()
+	defer s.installMu.Unlock()
 	list, err := s.fetchCatalogue()
 	if err != nil {
 		return Plugin{}, err
@@ -100,7 +111,11 @@ func (s *Service) InstallFromMarketplace(id string) (Plugin, error) {
 	if i < 0 {
 		return Plugin{}, fmt.Errorf("the marketplace has no plugin %q", id)
 	}
-	l := list[i]
+	return s.installListing(list[i])
+}
+
+// installListing downloads a listing's plugin and installs it; s.installMu is held.
+func (s *Service) installListing(l Listing) (Plugin, error) {
 	zipPath, cleanup, err := s.download(l)
 	if err != nil {
 		return Plugin{}, err
