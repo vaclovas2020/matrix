@@ -229,7 +229,7 @@ The Plugins page lists what `https://marketplace.matrixcode.app/api/v1/plugins` 
       "version": "1.0.0",
       "description": "Runs lazygit in a terminal where the workspace is.",
       "author": "Ada Lovelace",
-      "download": "files/lazygit-1.0.0.zip",
+      "download": "https://github.com/ada/matrix-lazygit/releases/download/v1.0.0/lazygit-1.0.0.zip",
       "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
     }
   ]
@@ -246,3 +246,24 @@ The Plugins page lists what `https://marketplace.matrixcode.app/api/v1/plugins` 
 
 The list is read when the Plugins page opens, and again when the user clicks Refresh. It
 may be up to 4 MB, and each download up to 20 MB.
+
+### Publishing a plugin
+
+The marketplace doesn't host the zips: each plugin is a `.zip` attached to a release of its
+own GitHub repository, and the list links that release asset. The list is curated: to have
+a plugin listed, open an issue in this repository with a link to its repository.
+
+- Attach the plugin's `.zip` to a published GitHub release, as an asset. A release should
+  have only that one `.zip`, or the marketplace can't tell which one is the plugin. GitHub's
+  "Source code" archives don't count, and can't be listed.
+- The zip is checked as Matrix checks it when it installs one: `plugin.json` at its top or
+  in its single folder, the rules and limits above, at most 20 MB.
+- When a plugin is listed, the marketplace pins the SHA-256 of its zip. Never replace the
+  asset of a release that is out: Matrix would refuse the changed download. Release a new
+  version instead.
+- Every release needs a newer `version` in `plugin.json` (like `1.2.3`; only the three
+  numbers count when versions are compared).
+- After that, the marketplace looks for a newer release of every listed plugin every few
+  hours and lists it by itself, once it passes the same checks. Drafts and pre-releases
+  aren't picked up. A release that fails the checks is skipped, and the version listed
+  before stays.
