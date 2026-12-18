@@ -34,6 +34,19 @@ it("tracks what a plugin registers, and undoes each once", () => {
   expect([s.statusItems, s.terminalButtons, s.sessionOptions].flat()).toEqual([]);
 });
 
+it("registers language servers, and takes them away with the plugin", () => {
+  const disposers: Disposer[] = [];
+  const api = createAPI("p", disposers);
+  const spec = { id: "pls", name: "pls", languages: ["php"], command: "intelephense", args: ["--stdio"] };
+  api.languages.registerServer(spec);
+  expect(() => api.languages.registerServer(spec)).toThrow('already uses the id "pls"');
+  expect(disposers).toHaveLength(1);
+  disposers[0]();
+  // Free again once it is gone.
+  createAPI("q", disposers).languages.registerServer(spec);
+  disposers[1]();
+});
+
 it("opens terminals where the workspace is, and shows and closes them", async () => {
   const api = createAPI("p", []);
   await api.terminals.open({ command: "lazygit", icon: "branch", tag: "lazygit" });

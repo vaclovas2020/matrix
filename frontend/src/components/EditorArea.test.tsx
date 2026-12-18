@@ -61,6 +61,14 @@ describe("editor", () => {
     expect(useApp.getState().cursor).toEqual({ line: 2, col: 3 });
   });
 
+  it("moves to a definition once its file shows", () => {
+    render(<EditorArea />);
+    buffers.revealWhenShown(b, { startLineNumber: 1, startColumn: 3, endLineNumber: 1, endColumn: 5 });
+    act(() => useApp.setState({ active: b }));
+    expect(useApp.getState().cursor).toEqual({ line: 1, col: 5 });
+    expect(editor().getSelection()?.toString()).toBe("[1,3 -> 1,5]");
+  });
+
   it("shows a notice for a file that can't be edited", () => {
     useApp.setState({ files: [openFileTab("/repo/x.bin", { notice: "This file is binary" })], active: "/repo/x.bin" });
     render(<EditorArea />);

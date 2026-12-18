@@ -17,6 +17,8 @@ import {
   type TermPlace,
   type TermTab,
 } from "../store";
+import type { ServerSpec } from "../lsp/client";
+import { registerServer } from "../lsp/servers";
 import { contribute, type ButtonContribution, type SessionOptionContribution, type SidebarViewContribution, type Workspace } from "./registry";
 
 /** Takes away what a register* call added. */
@@ -59,6 +61,8 @@ export interface MatrixPluginAPI {
   statusBar: { registerItem(item: ButtonContribution): Disposer };
   terminalPanel: { registerButton(button: ButtonContribution): Disposer };
   sessions: { registerOption(option: SessionOptionContribution): Disposer };
+  /** Language servers, which Matrix runs where the workspace is (see docs/plugins.md). */
+  languages: { registerServer(server: ServerSpec): Disposer };
   terminals: {
     /** Opens a terminal where the workspace is: on the SSH host when connected, else on this Mac. */
     open(opts?: OpenTerminal): Promise<void>;
@@ -117,6 +121,7 @@ export function createAPI(pluginId: string, disposers: Disposer[]): MatrixPlugin
     statusBar: { registerItem: (i) => track(contribute("statusItems", pluginId, i)) },
     terminalPanel: { registerButton: (b) => track(contribute("terminalButtons", pluginId, b)) },
     sessions: { registerOption: (o) => track(contribute("sessionOptions", pluginId, o)) },
+    languages: { registerServer: (server) => track(registerServer(pluginId, server)) },
     terminals: {
       open: ({ command, place, ...opts } = {}) => newTerminal(defaultTermKind(), command || undefined, place ?? "panel", opts),
       show: showTerminal,

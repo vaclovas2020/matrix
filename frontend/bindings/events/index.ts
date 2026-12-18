@@ -14,6 +14,16 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const FilesDropped = "files:dropped";
 
 /**
+ * Name of the custom event "lsp:exit".
+ */
+export const LspExit = "lsp:exit";
+
+/**
+ * Name of the custom event "lsp:message".
+ */
+export const LspMessage = "lsp:message";
+
+/**
  * Name of the custom event "menu:about".
  */
 export const MenuAbout = "menu:about";

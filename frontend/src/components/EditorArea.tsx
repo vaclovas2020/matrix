@@ -329,6 +329,12 @@ function CodeEditor({ path }: { path: string | null }) {
     const buf = path ? buffers.get(path) : undefined;
     ed.setModel(buf?.model ?? null);
     if (buf?.viewState) ed.restoreViewState(buf.viewState);
+    // As after going to a definition in a file that wasn't open.
+    const place = path ? buffers.takeReveal(path) : null;
+    if (place) {
+      ed.setSelection(place);
+      ed.revealRangeInCenterIfOutsideViewport(place);
+    }
     if (buf) ed.focus();
     if (!buf) useApp.setState({ cursor: null, language: "" });
   }, [path]);
