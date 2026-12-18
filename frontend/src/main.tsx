@@ -11,9 +11,11 @@ import "./appmenu"; // Edit › Undo, Redo and Find/Replace, the Git menu, and w
 import "./title"; // names the window after its workspace, for the Dock and Window menu
 import { loadUpdateStatus } from "./updates";
 import { startPlugins } from "./plugins/host"; // also Matrix › Plugins…
+import { startLanguageServers } from "./lsp/servers";
 import { useApp } from "./store";
 import App from "./App";
 
+startLanguageServers();
 void startPlugins();
 
 // The release notes open after the workspace is back, so its tabs don't hide them.

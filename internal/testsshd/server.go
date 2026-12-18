@@ -1,5 +1,5 @@
 // Package testsshd is a minimal in-process SSH server for integration tests:
-// password and public key auth, PTY shells/exec via /bin/sh, window-change,
+// password and public key auth, PTY shells/exec via /bin/sh, window-change, signals,
 // the sftp subsystem and direct-tcpip forwarding (for jump hosts).
 package testsshd
 
@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/creack/pty"
@@ -208,6 +209,8 @@ type session struct {
 	rows uint16
 	term string
 	env  []string
+	// cmd is the command running in the session, for signals to reach it.
+	cmd *exec.Cmd
 }
 
 func (srv *Server) serveSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
@@ -260,6 +263,10 @@ func (srv *Server) serveSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				}()
 			}
 		case "signal":
+			var sig struct{ Name string }
+			if ssh.Unmarshal(r.Payload, &sig) == nil {
+				s.signal(sig.Name)
+			}
 		default:
 			ok = false
 		}
@@ -279,6 +286,9 @@ func (s *session) run(command string) {
 	cmd.Env = append([]string{"SHELL=/bin/sh", "HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "TERM=" + s.term}, s.env...)
 
 	status := uint32(0)
+	s.mu.Lock()
+	s.cmd = cmd
+	s.mu.Unlock()
 	if s.term != "" {
 		ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: s.cols, Rows: s.rows})
 		if err != nil {
@@ -297,8 +307,20 @@ func (s *session) run(command string) {
 		ptmx.Close()
 		s.mu.Unlock()
 	} else {
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = s.ch, s.ch, s.ch.Stderr()
+		// The command may end while the client still has its input open, which a real
+		// server notices at once. exec would wait for its own copy of the input to end.
+		in, feed, err := os.Pipe()
+		if err != nil {
+			s.exit(127)
+			return
+		}
+		go func() {
+			_, _ = io.Copy(feed, s.ch)
+			feed.Close()
+		}()
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = in, s.ch, s.ch.Stderr()
 		status = exitStatus(cmd.Run())
+		in.Close()
 	}
 	s.exit(status)
 }
@@ -313,6 +335,18 @@ func exitStatus(err error) uint32 {
 		return uint32(exit.ExitCode())
 	}
 	return 1
+}
+
+// signals are the signals a client may send, by their SSH names.
+var signals = map[string]syscall.Signal{"HUP": syscall.SIGHUP, "INT": syscall.SIGINT, "KILL": syscall.SIGKILL, "TERM": syscall.SIGTERM}
+
+// signal sends the signal named to the session's command, if it is running.
+func (s *session) signal(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sig, ok := signals[name]; ok && s.cmd != nil && s.cmd.Process != nil {
+		_ = s.cmd.Process.Signal(sig)
+	}
 }
 
 func (s *session) exit(status uint32) {

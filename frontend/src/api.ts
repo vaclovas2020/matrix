@@ -12,6 +12,8 @@ export type { ClaudeSession, Drop, Entry, FileContent } from "../bindings/github
 export { Service as Git } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
 export type { Branch, Commit, CommitFile, DeletedBranch, DeletedTag, FileDiff, FileStatus, RemoteBranch, Status as GitStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/git";
 export { Service as Term } from "../bindings/github.com/vaclovas2020/matrix/internal/terminal";
+export { Service as LSP } from "../bindings/github.com/vaclovas2020/matrix/internal/lsp";
+export type { ExitEvent as LspExitEvent, MessageEvent as LspMessageEvent } from "../bindings/github.com/vaclovas2020/matrix/internal/lsp";
 export { Service as Updates } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export type { Release, Status as UpdateStatus } from "../bindings/github.com/vaclovas2020/matrix/internal/update";
 export { Service as Windows } from "../bindings/github.com/vaclovas2020/matrix/internal/window";

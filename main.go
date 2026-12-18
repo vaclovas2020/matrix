@@ -6,6 +6,7 @@ import (
 
 	"github.com/vaclovas2020/matrix/internal/about"
 	"github.com/vaclovas2020/matrix/internal/git"
+	"github.com/vaclovas2020/matrix/internal/lsp"
 	"github.com/vaclovas2020/matrix/internal/menu"
 	"github.com/vaclovas2020/matrix/internal/plugins"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
@@ -83,6 +84,11 @@ var builtinPlugins = []plugins.Manifest{{
 	Name:        "Claude Code",
 	Description: "Runs Claude Code in a terminal, and lists the Claude sessions of the open folder in the sidebar to continue or remove them.",
 	Author:      "Matrix",
+}, {
+	ID:          "go",
+	Name:        "Go",
+	Description: "Checks Go code as you type, with completion, hover, go to definition, formatting and the outline, using gopls where the folder is.",
+	Author:      "Matrix",
 }}
 
 // windowOwner is a service that ends what a window started when the window closes.
@@ -92,6 +98,7 @@ func main() {
 	reg := sshconn.NewRegistry()
 	ssh := sshconn.NewService(reg)
 	terms := terminal.NewService(reg)
+	servers := lsp.NewService(reg)
 	windows := window.NewService()
 	updates := update.NewService(version)
 	files := remotefs.NewService(reg)
@@ -113,6 +120,7 @@ func main() {
 			application.NewService(files),
 			application.NewService(git.NewService(reg)),
 			application.NewService(terms),
+			application.NewService(servers),
 			application.NewService(updates),
 			application.NewService(windows),
 			application.NewService(menus),
@@ -140,7 +148,7 @@ func main() {
 		log.Printf("auto-update disabled: %v", err)
 	}
 	windows.SetQuit(app.Quit)
-	owners := []windowOwner{ssh, terms}
+	owners := []windowOwner{servers, ssh, terms}
 	open := func(url string) { newWindow(app, url, windows, owners, layout) }
 	openWindow := func() { open(newWindowURL) }
 	app.Menu.Set(appMenu(app, menus, windows, updates, openWindow))

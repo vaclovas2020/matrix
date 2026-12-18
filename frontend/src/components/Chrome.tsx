@@ -1,6 +1,7 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
 import { useAutoSync, useGitRefresh } from "../git";
+import { LanguageStatus } from "../lsp/LanguageStatus";
 import { PluginButton } from "../plugins/PluginButton";
 import { useContributions } from "../plugins/registry";
 import { isLocal, setAutoSave, toggleTerminal, useApp } from "../store";
@@ -55,6 +56,7 @@ export function StatusBar() {
           Restart to update
         </button>
       )}
+      <LanguageStatus />
       {cursor && (
         <span>
           Ln {cursor.line}, Col {cursor.col}

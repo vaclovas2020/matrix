@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as lsp$0 from "../../../../vaclovas2020/matrix/internal/lsp/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as remotefs$0 from "../../../../vaclovas2020/matrix/internal/remotefs/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,6 +22,8 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "files:dropped": remotefs$0.Drop;
+            "lsp:exit": lsp$0.ExitEvent;
+            "lsp:message": lsp$0.MessageEvent;
             "menu:about": string;
             "menu:auto-fetch": boolean;
             "menu:auto-pull": boolean;

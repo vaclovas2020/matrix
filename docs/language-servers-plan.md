@@ -1,6 +1,14 @@
 # Plan: language server support for plugins
 
-Status: planned, not started.
+Status: implemented (the first version). Differences from the plan:
+
+- Each client registers its Monaco providers once its server is ready, rather than once per
+  language, so that completion and signature help get the trigger characters the server asks
+  for. They are taken away when it stops.
+- A model is counted as an open file only once `buffers` keeps it, so previews of definitions
+  are never opened on the server.
+- Whether a server is missing is seen from its exit status (127, command not found) when it
+  starts. `Which` is used after the install terminal ends, to check before starting it again.
 
 ## Context
 

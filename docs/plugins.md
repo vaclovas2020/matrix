@@ -5,8 +5,8 @@ panel, and options in a new tab. Plugins are managed on the **Plugins** page (Ma
 Plugins…). From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
 
-Some plugins are built into Matrix, such as **Claude Code**. They can be disabled but not
-uninstalled.
+Some plugins are built into Matrix: **Claude Code**, and **Go**, which runs `gopls`. They can
+be disabled but not uninstalled.
 
 > A plugin runs inside Matrix with the same access as Matrix itself: your files, terminals
 > and SSH connections. Install only plugins you trust.
@@ -40,7 +40,7 @@ the files at its top, or a single folder that holds them.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`). |
+| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `go`). |
 | `name` | yes | The name shown on the Plugins page. |
 | `version` | yes | Like `1.2.3`. A pre-release or build suffix (`1.2.3-beta.1`) is allowed. |
 | `main` | yes | The module to load, a `.js` or `.mjs` file inside the plugin's folder. |
@@ -127,6 +127,45 @@ api.sessions.registerOption({
 
 The option appears in a blank tab, and in the main area when no tab is open, under New
 Terminal.
+
+### Language servers
+
+A plugin can add a language's errors and warnings, completion, hover, go to definition (also
+into files that aren't open), signature help, Format Document and the outline (⇧⌘O) by
+registering a [language server](https://microsoft.github.io/language-server-protocol/):
+
+```js
+api.languages.registerServer({
+  id: "gopls",               // unique among all plugins' servers
+  name: "gopls",             // shown in the status bar and in messages
+  languages: ["go"],         // Monaco's language ids of the files it serves
+  command: "gopls",
+  args: [],
+  paths: ["$HOME/go/bin"],   // put in front of PATH; ~ and $VARIABLES are expanded
+  initializationOptions: {}, // sent with initialize
+  settings: { gopls: {} },   // what workspace/configuration answers, by section
+  install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
+});
+```
+
+Only `id`, `name`, `languages` and `command` are required. The server runs where the
+workspace is, on the SSH host or on this Mac, in the open folder, through the user's login
+shell so that it finds what their profile puts in PATH. It talks LSP over its standard input
+and output. It starts the first time a file of its languages opens, and stops when the
+workspace closes or disconnects, or when the plugin is disabled, which also clears its
+squiggles. A server that crashes is started again up to 3 times; after that, its entry in the
+status bar says it failed, and clicking it starts it again.
+
+When the command isn't found, Matrix asks once per server and connection whether to install
+it, by running `install.command` in a terminal there. When that terminal ends, Matrix looks for
+the server again and starts it. A plugin without `install` gets a message saying the server
+isn't installed. Either way, the status bar shows "gopls: not installed", which can be clicked
+to ask again.
+
+The status bar counts the errors and warnings in the open files. Its tooltip lists the servers
+and their state.
+
+The built-in Go plugin (`frontend/src/plugins/go`) is a complete example.
 
 ### Terminals
 
