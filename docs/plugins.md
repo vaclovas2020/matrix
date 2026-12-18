@@ -1,0 +1,209 @@
+# Matrix plugins
+
+A plugin adds to Matrix: a view in the sidebar, buttons in the status bar or the terminal
+panel, and options in a new tab. Plugins are managed on the **Plugins** page (Matrix ›
+Plugins…). From there they can be enabled, disabled, uninstalled, installed from a file,
+or installed from the marketplace at `marketplace.matrixcode.app`.
+
+Some plugins are built into Matrix, such as **Claude Code**. They can be disabled but not
+uninstalled.
+
+> A plugin runs inside Matrix with the same access as Matrix itself: your files, terminals
+> and SSH connections. Install only plugins you trust.
+
+## What a plugin is
+
+A plugin is a folder with a `plugin.json` and an ES module:
+
+```
+lazygit/
+  plugin.json
+  index.js
+```
+
+To install it, pick the folder or a `.zip` of it in **Install from File…**. The zip may hold
+the files at its top, or a single folder that holds them.
+
+### plugin.json
+
+```json
+{
+  "id": "lazygit",
+  "name": "Lazygit",
+  "version": "1.0.0",
+  "description": "Runs lazygit in a terminal where the workspace is.",
+  "author": "Ada Lovelace",
+  "main": "index.js",
+  "minMatrixVersion": "1.7.0"
+}
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`). |
+| `name` | yes | The name shown on the Plugins page. |
+| `version` | yes | Like `1.2.3`. A pre-release or build suffix (`1.2.3-beta.1`) is allowed. |
+| `main` | yes | The module to load, a `.js` or `.mjs` file inside the plugin's folder. |
+| `description`, `author` | no | Shown on the Plugins page. |
+| `minMatrixVersion` | no | The oldest Matrix the plugin works with. Older releases refuse to install it. |
+
+Limits: at most 2,000 files and 50 MB unpacked. Links and special files are refused. A `.git`
+folder is left out when a folder is installed.
+
+Installing a plugin whose id is already installed replaces the old version, after Matrix
+asks. It stays disabled if it was disabled.
+
+## The module
+
+The module exports `activate`. Matrix calls it in every window, with the plugin API:
+
+```js
+// index.js
+export function activate(api) {
+  api.terminalPanel.registerButton({
+    id: "lazygit",
+    label: "Lazygit",
+    title: ({ where }) => `Run lazygit on ${where}`,
+    icon: "branch",
+    run: () => api.terminals.open({ command: "lazygit", place: "editor", icon: "branch", tag: "lazygit" }),
+  });
+}
+```
+
+Whatever the plugin registers goes away when it is disabled or uninstalled. `activate` may
+also return a function, which is called then, to undo anything else it did. It may be
+`async`.
+
+The module is loaded from the plugin's folder (`/_matrix/plugins/<id>/<main>`), so it can
+import its other files by relative URL. It can't import packages by name: bundle them in. Use
+React through `api.React`, so components run in the app's own React. JSX can be compiled with
+`api.React.createElement` as the factory, or the module can call `createElement` itself.
+
+Matrix is styled with Tailwind, which only builds the classes the app itself uses. A plugin can
+use those (`text-fg-muted`, `bg-hover`, `px-3` and the like; the built-in plugins in
+`frontend/src/plugins` are a guide). For anything else, use `style`, or add a stylesheet of
+the plugin's own to `document.head` in `activate` and remove it in the function it returns.
+
+## The API
+
+`api.apiVersion` is `1`. `api.pluginId` is the plugin's id.
+
+### Sidebar views
+
+```js
+api.sidebar.registerView({
+  id: "notes",            // also kept in a workspace's saved layout
+  title: "Notes",         // the activity bar button's tooltip
+  icon: "M3 2.5h10v11H3z", // a built-in icon's name, or an SVG path in a 16×16 box
+  render: () => h(NotesPanel),
+});
+```
+
+`render` returns a React node, shown while the view is selected. Until the plugin is loaded,
+or after it is disabled, the sidebar shows the files instead.
+
+### Buttons
+
+```js
+api.statusBar.registerItem({ id, label, title, icon, iconClass, run });
+api.terminalPanel.registerButton({ id, label, title, icon, iconClass, run });
+```
+
+`title` (the tooltip) can be a string or a function of the workspace (see `useWorkspace`).
+`iconClass` holds classes for the icon, e.g. `"text-orange-400"`. The status bar leaves it
+out, because the bar has its own colour.
+
+### New sessions
+
+```js
+api.sessions.registerOption({
+  id: "aider",
+  label: "New Aider Session",
+  detail: ({ where }) => `Aider on ${where}`,
+  icon: "sparkle",
+  run: () => api.terminals.open({ command: "aider", place: "editor" }),
+});
+```
+
+The option appears in a blank tab, and in the main area when no tab is open, under New
+Terminal.
+
+### Terminals
+
+```js
+await api.terminals.open({
+  command: "lazygit", // typed into the shell once it starts; a plain shell without it
+  title: "lazygit",   // defaults to the command's first word
+  place: "editor",    // "panel" (default) or "editor", the main area
+  icon: "branch",     // the tab's icon
+  tag: "lazygit",     // to find the plugin's own terminals again
+  session: "…",       // what the terminal resumes, if anything
+});
+api.terminals.list();   // the open terminals: { id, kind, title, exited, place, icon, tag, session }
+api.terminals.show(id); // makes it the current tab and focuses it
+api.terminals.close(id);
+```
+
+Terminals run where the workspace is: on the SSH host when one is connected, else on this
+Mac, in the open folder.
+
+### Workspace and files
+
+```js
+api.workspace();    // { connId, root, remote, where }, now
+api.useWorkspace(); // the same as a hook; the component renders again when it changes
+api.useTerminals(); // hook: the open terminals
+
+await api.fs.listDir("/path");  // [{ name, path, isDir, isSymlink, size, mtime, mode }]
+await api.fs.readFile("/path"); // { path, content, mtime, size, binary, tooLarge, image }
+```
+
+`where` is the host's label, or `"this Mac"`. The `fs` calls read the machine of the open
+workspace, and fail when nothing is connected.
+
+### Feedback and UI
+
+```js
+api.toast("Done.");
+api.toast("Something failed.", true);
+const choice = await api.confirm("Delete it?", "This can't be undone.", [
+  { id: "delete", label: "Delete", danger: true },
+  { id: "cancel", label: "Cancel", primary: true },
+]); // the id picked, or null
+
+const { Icon, Button, IconButton, SectionHeader } = api.ui;
+```
+
+The built-in icon names are those in `frontend/src/components/ui.tsx`, e.g. `folder`,
+`file`, `terminal`, `server`, `sparkle`, `branch`, `refresh`, `plus`, `trash`, `puzzle`.
+
+## The marketplace
+
+The Plugins page lists what `https://marketplace.matrixcode.app/api/v1/plugins` returns:
+
+```json
+{
+  "plugins": [
+    {
+      "id": "lazygit",
+      "name": "Lazygit",
+      "version": "1.0.0",
+      "description": "Runs lazygit in a terminal where the workspace is.",
+      "author": "Ada Lovelace",
+      "download": "files/lazygit-1.0.0.zip",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    }
+  ]
+}
+```
+
+- `download` is the plugin's `.zip`, absolute or relative to the marketplace's address. It
+  must be served over HTTPS.
+- `sha256` is the hex SHA-256 digest of that zip. A download that doesn't match isn't
+  installed.
+- The zip's `plugin.json` must have the listed `id` and `version`.
+- Entries without a valid `id`, `version`, `name` or `download` are left out of the list.
+  So are the ids of built-in plugins.
+
+The list is read when the Plugins page opens, and again when the user clicks Refresh. It
+may be up to 4 MB, and each download up to 20 MB.

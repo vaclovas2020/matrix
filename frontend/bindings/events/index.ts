@@ -69,6 +69,11 @@ export const MenuOpenLocal = "menu:open-local";
 export const MenuOpenRecent = "menu:open-recent";
 
 /**
+ * Name of the custom event "menu:plugins".
+ */
+export const MenuPlugins = "menu:plugins";
+
+/**
  * Name of the custom event "menu:pull".
  */
 export const MenuPull = "menu:pull";
@@ -92,6 +97,11 @@ export const MenuReleaseNotes = "menu:release-notes";
  * Name of the custom event "menu:undo".
  */
 export const MenuUndo = "menu:undo";
+
+/**
+ * Name of the custom event "plugins:changed".
+ */
+export const PluginsChanged = "plugins:changed";
 
 /**
  * Name of the custom event "ssh:disconnected".

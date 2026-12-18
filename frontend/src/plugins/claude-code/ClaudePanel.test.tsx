@@ -1,15 +1,21 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
-import { FS, Term, type ClaudeSession } from "../api";
-import { termKey, useApp } from "../store";
-import * as terminals from "../terminals";
-import { remote, target, termTab } from "../test/fixtures";
-import { ClaudePanel } from "./ClaudePanel";
-import { Sidebar } from "./Sidebar";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FS, Term, type ClaudeSession } from "../../api";
+import { Sidebar } from "../../components/Sidebar";
+import { termKey, useApp } from "../../store";
+import * as terminals from "../../terminals";
+import { remote, target, termTab } from "../../test/fixtures";
+import { createAPI } from "../api";
+import { removeContributions } from "../registry";
+import { ClaudePanel as Panel } from "./ClaudePanel";
+import claudeCode from ".";
 
-vi.mock("../buffers");
-vi.mock("../terminals");
+vi.mock("../../buffers");
+vi.mock("../../terminals");
+
+const api = createAPI("claude-code", []);
+const ClaudePanel = () => <Panel api={api} />;
 
 const id1 = "0a68c73b-7b5a-4554-a5aa-f3098d635b68";
 const id2 = "10ac8f8f-4545-40c8-991f-a5561ee57d98";
@@ -24,6 +30,8 @@ beforeEach(() => {
   vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
   vi.mocked(FS.ClaudeSessions).mockResolvedValue(sessions);
 });
+
+afterEach(() => removeContributions("claude-code"));
 
 it("lists the sessions of the open folder, newest first", async () => {
   render(<ClaudePanel />);
@@ -55,7 +63,7 @@ it("starts a new session", async () => {
 });
 
 it("lists them again when asked, and when a Claude tab closes", async () => {
-  useApp.setState({ terms: [termTab("t1", { session: id1 })] });
+  useApp.setState({ terms: [termTab("t1", { session: id1, tag: "claude" })] });
   render(<ClaudePanel />);
   await screen.findByText("Fix the build");
   vi.mocked(FS.ClaudeSessions).mockResolvedValue([{ id: id2, title: "Renamed", mtime: now }]);
@@ -138,6 +146,7 @@ it("asks for a folder first", () => {
 });
 
 it("is the sidebar's Claude view", async () => {
+  void claudeCode.activate(api);
   useApp.setState({ sidebarView: "claude" });
   render(<Sidebar />);
   expect(await screen.findByText("Fix the build")).toBeInTheDocument();

@@ -1,7 +1,9 @@
 // Window chrome: title bar, status bar, modal dialogs and toasts.
 import { useEffect, useRef, useState } from "react";
 import { useAutoSync, useGitRefresh } from "../git";
-import { isLocal, openClaude, remoteConn, setAutoSave, toggleTerminal, useApp } from "../store";
+import { PluginButton } from "../plugins/PluginButton";
+import { useContributions } from "../plugins/registry";
+import { isLocal, setAutoSave, toggleTerminal, useApp } from "../store";
 import { windowTitle } from "../title";
 import { restartToUpdate } from "../updates";
 import { BranchPicker, FetchButton, PullButton, PushButton } from "./BranchPicker";
@@ -25,7 +27,7 @@ export function StatusBar() {
   const terminalOpen = useApp((s) => s.terminalOpen);
   const update = useApp((s) => s.update);
   const autoSave = useApp((s) => s.autoSave);
-  const remote = useApp(remoteConn);
+  const items = useContributions((s) => s.statusItems);
   const lost = !conn && !!root;
   useGitRefresh();
   useAutoSync();
@@ -68,14 +70,9 @@ export function StatusBar() {
         <Icon name="save" className="size-3.5" />
         {autoSave ? "Auto Save: On" : "Auto Save: Off"}
       </button>
-      <button
-        className="flex items-center gap-1 hover:opacity-80"
-        onClick={() => void openClaude("editor")}
-        title={remote ? "Run Claude Code on the remote host" : "Run Claude Code locally"}
-      >
-        <Icon name="sparkle" className="size-3.5" />
-        Claude Code
-      </button>
+      {items.map((item) => (
+        <PluginButton key={item.id} item={item} className="flex items-center gap-1 hover:opacity-80" iconClass="size-3.5" plainIcon />
+      ))}
       <button className="flex items-center gap-1 hover:opacity-80" onClick={() => toggleTerminal()} title="Toggle terminal (⌃`)">
         <Icon name="terminal" className="size-3.5" />
         {terminalOpen ? "Hide terminal" : "Terminal"}

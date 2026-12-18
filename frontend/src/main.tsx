@@ -10,8 +10,11 @@ import "./menu"; // File › Recent Workspaces and Close Workspace
 import "./appmenu"; // Edit › Undo, Redo and Find/Replace, the Git menu, and which items are enabled
 import "./title"; // names the window after its workspace, for the Dock and Window menu
 import { loadUpdateStatus } from "./updates";
+import { startPlugins } from "./plugins/host"; // also Matrix › Plugins…
 import { useApp } from "./store";
 import App from "./App";
+
+void startPlugins();
 
 // The release notes open after the workspace is back, so its tabs don't hide them.
 void Promise.all([loadUpdateStatus(), restoreWorkspace().catch(() => {})]).then(() => greetNewVersion(useApp.getState().update.version));

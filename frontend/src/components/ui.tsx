@@ -26,6 +26,7 @@ const paths = {
   trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9",
   diff: "M5 2.5v5M2.5 5h5M8.5 12.5h5M12 2.5l-8 11",
   save: "M3 2.5h8l2.5 2.5v8.5h-11zM5 2.5v3.5h5V2.5M5 13.5V9.5h6v4",
+  puzzle: "M2.5 5h3a1.5 1.5 0 1 1 3 0h3v3a1.5 1.5 0 1 1 0 3v2.5h-9v-3a1.5 1.5 0 1 0 0-3z",
   // Kinds of files, for the file tree.
   fileCode: "M5 4.5L1.5 8 5 11.5M11 4.5L14.5 8 11 11.5M9.25 3L6.75 13",
   fileData:
@@ -47,7 +48,12 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
-export function Icon({ name, className = "size-4", ...rest }: { name: IconName } & SVGProps<SVGSVGElement>) {
+/** A built-in icon's name, or the d of an SVG path in a 16×16 box (as plugins give icons). */
+export type IconSpec = IconName | (string & {});
+
+const iconPath = (name: IconSpec) => (name in paths ? paths[name as IconName] : name);
+
+export function Icon({ name, className = "size-4", ...rest }: { name: IconSpec } & SVGProps<SVGSVGElement>) {
   return (
     <svg
       viewBox="0 0 16 16"
@@ -59,7 +65,7 @@ export function Icon({ name, className = "size-4", ...rest }: { name: IconName }
       className={`shrink-0 ${className}`}
       {...rest}
     >
-      <path d={paths[name]} />
+      <path d={iconPath(name)} />
     </svg>
   );
 }
@@ -69,7 +75,7 @@ export function IconButton({
   title,
   className = "",
   ...rest
-}: { icon: IconName; title: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { icon: IconSpec; title: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"

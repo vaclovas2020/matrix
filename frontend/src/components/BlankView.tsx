@@ -1,5 +1,6 @@
+import { labelText, useContributions } from "../plugins/registry";
 import { openFromBlank, remoteConn, useApp, type NewSession } from "../store";
-import { Icon, type IconName } from "./ui";
+import { Icon, type IconSpec } from "./ui";
 
 /** A blank tab: offers what to open in it. */
 export function BlankView({ tabKey }: { tabKey: string }) {
@@ -14,14 +15,19 @@ export function BlankView({ tabKey }: { tabKey: string }) {
 }
 
 /**
- * New Terminal and New Claude Code Session, on the machine where the workspace is: for a
- * blank tab, and for the main area with no tabs.
+ * New Terminal, and what plugins offer, such as a new Claude Code session, on the machine
+ * where the workspace is: for a blank tab, and for the main area with no tabs.
  */
 export function NewSessionOptions({ onPick }: { onPick: (what: NewSession) => void }) {
   const conn = useApp(remoteConn);
+  const connId = useApp((s) => s.conn?.id ?? null);
+  const root = useApp((s) => s.root);
+  const options = useContributions((s) => s.sessionOptions);
   const where = conn ? conn.label : "this Mac";
-  const option = (icon: IconName, label: string, detail: string, what: NewSession, iconClass = "") => (
+  const ws = { connId, root, remote: !!conn, where };
+  const option = (icon: IconSpec, label: string, detail: string, what: NewSession, iconClass = "") => (
     <button
+      key={what}
       type="button"
       onClick={() => onPick(what)}
       className="flex w-full items-center gap-3 rounded-md bg-panel-2 px-4 py-3 text-left ring-1 ring-line hover:bg-hover"
@@ -36,7 +42,7 @@ export function NewSessionOptions({ onPick }: { onPick: (what: NewSession) => vo
   return (
     <div className="flex w-full flex-col gap-2">
       {option("terminal", "New Terminal", `A shell on ${where}`, "shell")}
-      {option("sparkle", "New Claude Code Session", `Claude Code on ${where}`, "claude", "text-orange-400")}
+      {options.map((o) => option(o.icon ?? "terminal", o.label, labelText(o.detail, ws), o.id, o.iconClass))}
     </div>
   );
 }

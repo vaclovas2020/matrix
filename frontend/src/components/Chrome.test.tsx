@@ -5,6 +5,7 @@ import { Term } from "../api";
 import { confirmDialog, promptText, promptWithOption, toast, useApp } from "../store";
 import { openFileTab, remote, target, termTab } from "../test/fixtures";
 import * as terminals from "../terminals";
+import { withClaudeCode } from "../test/plugins";
 import { Dialogs, StatusBar, TitleBar, Toast } from "./Chrome";
 
 vi.mock("../buffers");
@@ -117,15 +118,19 @@ describe("StatusBar", () => {
   });
 
   it("opens Claude Code in the main area", async () => {
+    const off = withClaudeCode();
     vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
     useApp.setState({ conn: remote, target, root: "/repo" });
     render(<StatusBar />);
+    expect(screen.getByRole("button", { name: "Claude Code" })).toHaveAttribute("title", "Run Claude Code on the remote host");
     await userEvent.click(screen.getByRole("button", { name: "Claude Code" }));
     expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ kind: "remote", cwd: "/repo", command: "claude" }));
     const { terms, active, activeTerm, terminalOpen } = useApp.getState();
     expect(terms).toMatchObject([{ title: "claude", place: "editor" }]);
     // The terminal panel stays closed.
     expect({ active, activeTerm, terminalOpen }).toEqual({ active: `term:${terms[0].id}`, activeTerm: null, terminalOpen: false });
+    act(off);
+    expect(screen.queryByRole("button", { name: "Claude Code" })).not.toBeInTheDocument();
   });
 });
 

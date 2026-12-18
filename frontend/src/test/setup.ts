@@ -11,6 +11,7 @@ vi.mock("@wailsio/runtime", async () => (await import("./wails-runtime")).runtim
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/about");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/git");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/menu");
+vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/plugins");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/remotefs");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/sshconn");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/terminal");
@@ -41,12 +42,12 @@ HTMLCanvasElement.prototype.getContext = () => null;
 
 // Don't import the app's own modules above or in here (other than api.ts): they would be
 // loaded before a test file can mock them.
-const { About, FS, Git, Menu, SSH, Term, Updates, Windows } = await import("../api");
+const { About, FS, Git, Menu, Plugins, SSH, Term, Updates, Windows } = await import("../api");
 
 beforeEach(() => {
   localStorage.clear();
   // Go methods always return a promise, also when a test doesn't care about the answer.
-  for (const service of [About, FS, Git, Menu, SSH, Term, Updates, Windows])
+  for (const service of [About, FS, Git, Menu, Plugins, SSH, Term, Updates, Windows])
     for (const method of Object.values(service)) if (vi.isMockFunction(method)) method.mockReset().mockResolvedValue(undefined);
 });
 

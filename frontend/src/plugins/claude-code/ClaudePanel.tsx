@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FS, errMsg, type ClaudeSession } from "../api";
-import { isClaudeTab, openClaude, remoteConn, removeAllClaudeSessions, removeClaudeSession, resumeClaude, useApp } from "../store";
-import { timeAgo } from "./GitHistory";
-import { Button, Icon, IconButton, SectionHeader } from "./ui";
+import { FS, errMsg, type ClaudeSession } from "../../api";
+import { timeAgo } from "../../components/GitHistory";
+import { Button, Icon, IconButton, SectionHeader } from "../../components/ui";
+import type { MatrixPluginAPI } from "../api";
+import { isClaudeTab, openClaude, removeAllClaudeSessions, removeClaudeSession, resumeClaude } from "./sessions";
 
 /** Claude Code sessions of the open folder; a click continues one in a tab of the main area. */
-export function ClaudePanel() {
-  const connId = useApp((s) => s.conn?.id ?? null);
-  const root = useApp((s) => s.root);
-  const remote = useApp((s) => !!remoteConn(s));
+export function ClaudePanel({ api }: { api: MatrixPluginAPI }) {
+  const { connId, root, remote } = api.useWorkspace();
+  const terms = api.useTerminals();
   // A session that ended has more in it, or was only just written: list them again.
-  const running = useApp((s) => s.terms.filter((t) => isClaudeTab(t) && !t.exited).length);
-  const terms = useApp((s) => s.terms);
+  const running = terms.filter((t) => isClaudeTab(t) && !t.exited).length;
   // What the last listing gave, and for which folder.
   const [result, setResult] = useState<{ key: string; sessions?: ClaudeSession[]; error?: string } | null>(null);
   const request = useRef(0);
@@ -47,14 +46,14 @@ export function ClaudePanel() {
             <IconButton
               icon="plus"
               title={remote ? "New Claude session on the remote host" : "New Claude session"}
-              onClick={() => void openClaude("editor")}
+              onClick={() => void openClaude(api, "editor")}
               disabled={!connId || !root}
             />
             <IconButton icon="refresh" title="Refresh" onClick={() => void load()} disabled={!connId || !root} />
             <IconButton
               icon="trash"
               title="Remove all sessions"
-              onClick={async () => (await removeAllClaudeSessions()) && void load()}
+              onClick={async () => (await removeAllClaudeSessions(api)) && void load()}
               disabled={!connId || !sessions?.length}
             />
           </>
@@ -80,7 +79,7 @@ export function ClaudePanel() {
               <button
                 type="button"
                 title={s.title}
-                onClick={() => void resumeClaude(s)}
+                onClick={() => void resumeClaude(api, s)}
                 disabled={!connId}
                 className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-3 text-left disabled:opacity-50"
               >
@@ -93,7 +92,7 @@ export function ClaudePanel() {
                 icon="trash"
                 title="Remove session"
                 className="invisible group-hover:visible focus-visible:visible"
-                onClick={async () => (await removeClaudeSession(s)) && void load()}
+                onClick={async () => (await removeClaudeSession(api, s)) && void load()}
                 disabled={!connId}
               />
             </li>
