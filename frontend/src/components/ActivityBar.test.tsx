@@ -54,16 +54,29 @@ const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Menu"
 const items = () =>
   [...screen.getByRole("menu", { name: "Matrix" }).querySelectorAll("li")].map((li) => (li.getAttribute("role") === "separator" ? "-" : li.textContent));
 
-it("opens the Matrix menu below the sidebar button", async () => {
+it("opens the Matrix menu below the sidebar and Plugins buttons", async () => {
   render(<ActivityBar />);
   const buttons = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-  expect(buttons.slice(-2)).toEqual(["Hide sidebar", "Menu"]);
+  expect(buttons.slice(-3)).toEqual(["Hide sidebar", "Plugins", "Menu"]);
   expect(screen.queryByRole("menu")).toBeNull();
   await openMenu();
   expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "true");
   expect(items()).toEqual(["About Matrix", "Release Notes…", "Plugins…", "Check for Updates…", "-", "Quit Matrix"]);
   await openMenu();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("opens the Plugins page, and shows when it is the active tab", async () => {
+  render(<ActivityBar />);
+  const plugins = screen.getByRole("button", { name: "Plugins" });
+  expect(plugins).not.toHaveAttribute("aria-current");
+  expect(plugins).toHaveClass("text-fg-muted");
+  await userEvent.click(plugins);
+  expect(useApp.getState()).toMatchObject({ pages: [PLUGINS_KEY], active: PLUGINS_KEY });
+  expect(plugins).toHaveAttribute("aria-current", "page");
+  expect(plugins).toHaveClass("text-fg");
+  // It doesn't count as a sidebar view.
+  expect(pressed()).toEqual(["Files"]);
 });
 
 it("offers to restart once an update is ready", async () => {
