@@ -112,11 +112,7 @@ func StartWith(t testing.TB, o Options) *Server {
 			if err != nil {
 				return
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				s.serveConn(nc, cfg)
-			}()
+			wg.Go(func() { s.serveConn(nc, cfg) })
 		}
 	}()
 	return s
