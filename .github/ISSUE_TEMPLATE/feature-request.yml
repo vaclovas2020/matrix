@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest something Matrix could do that it doesn't yet.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: What you want to get done, and what's missing or in the way today. Say whether it's about local folders, SSH hosts or both.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like Matrix to do
+      description: How you picture it working, such as a menu item, a setting or a shortcut.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Matrix version
+      description: Help › Feature request fills it in. Otherwise Matrix › About Matrix shows it.
+      placeholder: 1.2.3
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or mockup
+      description: Paste or drag an image here, if it helps show the idea.
