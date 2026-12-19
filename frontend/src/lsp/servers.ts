@@ -10,6 +10,7 @@ import { monaco } from "../monaco-setup";
 import { confirmDialog, defaultTermKind, newTerminal, openFile, remoteConn, toast, useApp } from "../store";
 import { LanguageClient, type ClientEvents, type Place, type ServerSpec, type ServerState } from "./client";
 import { countProblems, modelUri, toMarker, uriPath } from "./convert";
+import { setCheckedLanguages, setServed, type Served } from "./fallback";
 import { disposePreviews, registerFeatures } from "./features";
 
 /** A server as the status bar shows it. */
@@ -63,13 +64,15 @@ function validate(spec: ServerSpec) {
     if (typeof spec[k] !== "string" || !spec[k].trim()) throw new Error(`A language server needs a ${k}`);
   if (!Array.isArray(spec.languages) || !spec.languages.length || spec.languages.some((l) => typeof l !== "string"))
     throw new Error("A language server needs the languages it serves");
+  if (spec.languageIds !== undefined && (!spec.languageIds || typeof spec.languageIds !== "object" || Object.values(spec.languageIds).some((l) => typeof l !== "string")))
+    throw new Error("A language server's languageIds map file extensions to language ids");
   if (registrations.some((r) => r.spec.id === spec.id)) throw new Error(`Something else already uses the id "${spec.id}"`);
 }
 
 /** Adds a plugin's language server. Returns what stops it and takes it away. */
 export function registerServer(plugin: string, spec: ServerSpec): () => void {
   validate(spec);
-  const reg: Registration = { key: uid(), plugin, spec: { ...spec, languages: [...spec.languages] } };
+  const reg: Registration = { key: uid(), plugin, spec: { ...spec, languages: [...spec.languages], ...(spec.languageIds && { languageIds: { ...spec.languageIds } }) } };
   registrations.push(reg);
   if (started) for (const model of openModels()) startFor(model);
   return () => {
@@ -207,7 +210,12 @@ function publish() {
     error: c.error,
   }));
   useLanguageServers.setState({ servers });
+  // Monaco's own worker checks what no running server checks.
+  setCheckedLanguages([...clients.values()].filter((c) => c.state === "ready").flatMap((c) => c.spec.languages));
 }
+
+/** Whether a running server has the model's file open and answers with the capability, so Monaco's worker needn't. */
+const served: Served = (model, capability) => [...clients.values()].some((c) => c.has(model) && !!c.capabilities?.[capability]);
 
 function publishProblems() {
   const problems: LanguageServersState["problems"] = {};
@@ -304,6 +312,7 @@ export const opener: monaco.editor.ICodeEditorOpener = {
 export function startLanguageServers() {
   if (started) return;
   started = true;
+  setServed(served);
   monaco.editor.onDidCreateModel((model) => {
     // Once buffers.create has kept it, so it is known as an open file.
     queueMicrotask(() => fileOpened(model));
@@ -325,4 +334,5 @@ export function resetLanguageServers() {
   offered.clear();
   place = null;
   useLanguageServers.setState({ servers: [], problems: {} });
+  setCheckedLanguages([]);
 }

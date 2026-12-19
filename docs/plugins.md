@@ -6,7 +6,8 @@ button above the menu button at the bottom of the activity bar, or Matrix › Pl
 From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
 
-Some plugins are built into Matrix: **Claude Code**, and **Go**, which runs `gopls`. They can
+Some plugins are built into Matrix: **Claude Code**; **Go**, which runs `gopls`; and
+**TypeScript**, which runs TypeScript's language server for TypeScript and JavaScript. They can
 be disabled but not uninstalled.
 
 > A plugin runs inside Matrix with the same access as Matrix itself: your files, terminals
@@ -41,7 +42,7 @@ the files at its top, or a single folder that holds them.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `go`). |
+| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `go`, `typescript`). |
 | `name` | yes | The name shown on the Plugins page. |
 | `version` | yes | Like `1.2.3`. A pre-release or build suffix (`1.2.3-beta.1`) is allowed. |
 | `main` | yes | The module to load, a `.js` or `.mjs` file inside the plugin's folder. |
@@ -140,6 +141,7 @@ api.languages.registerServer({
   id: "gopls",               // unique among all plugins' servers
   name: "gopls",             // shown in the status bar and in messages
   languages: ["go", "go.mod", "go.work"], // Monaco's language ids of the files it serves
+  languageIds: {},           // the server's language ids by extension, where they differ
   command: "gopls",
   args: [],
   paths: ["$HOME/go/bin"],   // put in front of PATH; ~ and $VARIABLES are expanded
@@ -164,7 +166,28 @@ isn't installed. Either way, the status bar shows "gopls: not installed", which 
 to ask again.
 
 The status bar counts the errors and warnings in the open files. Its tooltip lists the servers
-and their state.
+and their state. Servers can send their diagnostics, or wait to be asked for them
+(`diagnosticProvider`), as TypeScript 7's does: Matrix then asks for each file's when it opens,
+and again once edits pause, for every open file when the server says files depend on each
+other.
+
+The TypeScript plugin's server is a launcher, `sh -c`, that runs in the workspace's folder and
+picks one: the project's own TypeScript 7 or later (`node_modules/.bin/tsc --lsp --stdio`),
+else the one on PATH, else `typescript-language-server --stdio`, which serves older versions
+but can't run TypeScript 7. With none of them, it exits with status 127, as a missing command
+does, so Matrix offers the install (`npm install -g typescript`).
+
+Files are opened on the server with Monaco's language id, unless `languageIds` gives another
+for their extension. Monaco calls `.tsx` files `typescript`, for example, while TypeScript
+needs `typescriptreact` to parse their JSX, so the TypeScript plugin passes
+`{ ".tsx": "typescriptreact", ".jsx": "javascriptreact" }`.
+
+Monaco has its own worker for `typescript` and `javascript`, which checks one file at a time.
+A server for those languages takes over from it once it is ready: the worker's completion,
+hover, signature help, go to definition and outline make way in the files the server has open,
+for the features the server offers, and its errors stop for the language. Rename, find
+references and quick fixes stay the worker's. Whenever no server is running, as before it
+starts, after it stops or fails, or when it isn't installed, the worker does everything again.
 
 The built-in Go plugin (`frontend/src/plugins/go`) is a complete example.
 

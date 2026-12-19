@@ -4,7 +4,7 @@ import { LSP } from "../api";
 import { monaco } from "../monaco-setup";
 import { fakeServer, flush, fullCapabilities } from "../test/lsp";
 import { emit } from "../test/wails-runtime";
-import { LanguageClient, MAX_RESTARTS, type ClientEvents, type ServerSpec } from "./client";
+import { LanguageClient, MAX_RESTARTS, PULL_DELAY, languageId, type ClientEvents, type ServerSpec } from "./client";
 
 vi.mock("../monaco-setup", async () => ({ monaco: await import("monaco-editor/editor/editor.api") }));
 
@@ -165,6 +165,22 @@ describe("documents", () => {
     expect(client.has(m)).toBe(false);
   });
 
+  it("opens files with the language ids the server knows them by", async () => {
+    const languageIds = { ".tsx": "typescriptreact" };
+    const { server, client } = await ready({ languageIds });
+    const tsx = model("/home/me/proj/App.TSX", "x");
+    client.open(tsx);
+    client.open(model("/home/me/proj/main.go", "package main\n"));
+    await flush();
+    expect(server.calls("textDocument/didOpen").map((m) => m.params.textDocument.languageId)).toEqual(["typescriptreact", "go"]);
+    // Monaco's id for files with no extension, or one the spec doesn't name.
+    expect(languageId({ ...spec, languageIds }, model("/home/me/proj/.tsx", ""))).toBe("plaintext");
+    expect(languageId({ ...spec, languageIds }, model("/home/me/proj/Makefile", ""))).toBe("plaintext");
+    expect(languageId({ ...spec, languageIds: { ".go": "" } }, model("/home/me/proj/x.go", ""))).toBe("go");
+    expect(languageId({ ...spec, languageIds }, model("/home/me/proj/x.constructor", ""))).toBe("plaintext");
+    expect(languageId(spec, tsx)).toBe("plaintext");
+  });
+
   it("sends the whole text to servers that want that, with saves", async () => {
     const { server, client } = await ready({}, { initialize: () => ({ capabilities: { textDocumentSync: 1 } }) });
     const m = model("/a.go", "a");
@@ -234,6 +250,126 @@ describe("documents", () => {
     await flush();
     expect(order).toEqual(["textDocument/didOpen", "textDocument/didClose"]);
     void server;
+  });
+});
+
+describe("diagnostics a server waits to be asked for", () => {
+  const diag = (message: string) => ({ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity: 1, message });
+  const caps = (diagnosticProvider: unknown) => ({ initialize: () => ({ capabilities: { ...fullCapabilities, diagnosticProvider } }) });
+  const a = "file:///home/me/proj/a.go";
+  const b = "file:///home/me/proj/b.go";
+  /** Answers the client's request `id` with an error, as a server does. */
+  const fail = (proc: string, id: unknown, code: number) => emit("lsp:message", { id: proc, message: JSON.stringify({ jsonrpc: "2.0", id, error: { code, message: "no" } }) });
+
+  it("asks for each open file's, and for every file's again after an edit when they depend on each other", async () => {
+    let n = 0;
+    const { server, events, client } = await ready({}, {
+      ...caps({ identifier: "ts", interFileDependencies: true }),
+      "textDocument/diagnostic": (p: { textDocument: { uri: string } }) =>
+        ++n <= 2 ? { kind: "full", resultId: `r${n}`, items: [diag(p.textDocument.uri)] } : { kind: "unchanged", resultId: `u${n}` },
+    });
+    const ma = model("/home/me/proj/a.go", "package a\n");
+    client.open(ma);
+    client.open(model("/home/me/proj/b.go", "package b\n"));
+    await vi.waitFor(() => expect(events.diagnostics).toHaveBeenCalledTimes(2));
+    expect(events.diagnostics).toHaveBeenCalledWith(client, a, [diag(a)]);
+    expect(events.diagnostics).toHaveBeenCalledWith(client, b, [diag(b)]);
+    expect(server.calls("textDocument/diagnostic").map((m) => m.params)).toEqual([
+      { textDocument: { uri: a }, identifier: "ts" },
+      { textDocument: { uri: b }, identifier: "ts" },
+    ]);
+
+    // Edits in a row are asked about once they pause.
+    const sub = ma.onDidChangeContent((e) => client.change(ma, e));
+    ma.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "x" }]);
+    ma.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "y" }]);
+    sub.dispose();
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(4));
+    expect(server.calls("textDocument/diagnostic").slice(2).map((m) => m.params.previousResultId).sort()).toEqual(["r1", "r2"]);
+    await flush();
+    // Unchanged: what was reported still holds.
+    expect(events.diagnostics).toHaveBeenCalledTimes(2);
+
+    // The server asks the client to ask again.
+    expect((await server.ask("workspace/diagnostic/refresh", null, "refresh"))?.result).toBeNull();
+    expect(server.calls("textDocument/diagnostic")).toHaveLength(6);
+
+    client.close(ma);
+    expect(events.diagnostics).toHaveBeenLastCalledWith(client, a, []);
+  });
+
+  it("asks only about the edited file when files don't depend on each other", async () => {
+    const { server, client } = await ready({}, { ...caps({ interFileDependencies: false }), "textDocument/diagnostic": () => ({ kind: "full", items: [] }) });
+    const ma = model("/home/me/proj/a.go", "package a\n");
+    const mb = model("/home/me/proj/b.go", "package b\n");
+    client.open(ma);
+    client.open(mb);
+    const sub = mb.onDidChangeContent((e) => client.change(mb, e));
+    mb.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "x" }]);
+    sub.dispose();
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(3));
+    expect(server.calls("textDocument/diagnostic")[2].params).toEqual({ textDocument: { uri: b } });
+    // Closing a file asked about only once still clears what it reported.
+    client.close(model("/home/me/proj/c.go", ""));
+  });
+
+  it("asks again when the server cancels, keeps only the latest answer, and logs failures", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const later: ((r: unknown) => void)[] = [];
+    const { server, events, client } = await ready({}, {
+      ...caps({ interFileDependencies: false }),
+      "textDocument/diagnostic": () => new Promise((resolve) => later.push(resolve)),
+    });
+    const ma = model("/home/me/proj/a.go", "package a\n");
+    client.open(ma);
+    await flush();
+    const first = server.calls("textDocument/diagnostic")[0];
+    await fail(first.proc, first.id, -32802);
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(2));
+
+    // A second edit asks again before the first answer comes: only the second counts.
+    const sub = ma.onDidChangeContent((e) => client.change(ma, e));
+    ma.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "x" }]);
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(3));
+    later[2]({ kind: "full", items: [diag("new")] });
+    later[1]({ kind: "full", items: [diag("old")] });
+    await vi.waitFor(() => expect(events.diagnostics).toHaveBeenCalled());
+    await flush();
+    expect(events.diagnostics.mock.calls).toEqual([[client, a, [diag("new")]]]);
+
+    ma.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "y" }]);
+    sub.dispose();
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(4));
+    const fourth = server.calls("textDocument/diagnostic")[3];
+    await fail(fourth.proc, fourth.id, -32603);
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("no diagnostics for"), expect.anything());
+    expect(server.calls("textDocument/diagnostic")).toHaveLength(4);
+  });
+
+  it("asks nothing of servers that send them, or once stopped", async () => {
+    const { server, client } = await ready({}, caps(true));
+    const ma = model("/home/me/proj/a.go", "package a\n");
+    client.open(ma);
+    const sub = ma.onDidChangeContent((e) => client.change(ma, e));
+    ma.applyEdits([{ range: new monaco.Range(1, 1, 1, 1), text: "x" }]);
+    sub.dispose();
+    await new Promise((r) => setTimeout(r, PULL_DELAY + 50));
+    expect(server.calls("textDocument/diagnostic")).toHaveLength(0);
+    expect((await server.ask("workspace/diagnostic/refresh", null, "refresh"))?.result).toBeNull();
+    expect(server.calls("textDocument/diagnostic")).toHaveLength(0);
+  });
+
+  it("drops an answer that comes after the server stopped", async () => {
+    let answer: (r: unknown) => void = () => {};
+    const { server, events, client } = await ready({}, { ...caps({}), "textDocument/diagnostic": () => new Promise((r) => (answer = r)) });
+    client.open(model("/home/me/proj/a.go", "package a\n"));
+    await vi.waitFor(() => expect(server.calls("textDocument/diagnostic")).toHaveLength(1));
+    const stopped = client.stop();
+    answer({ kind: "full", items: [diag("late")] });
+    await server.exit(0);
+    await stopped;
+    await flush();
+    expect(events.diagnostics).not.toHaveBeenCalled();
   });
 });
 

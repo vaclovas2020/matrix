@@ -6,7 +6,7 @@ import type * as lsp from "vscode-languageserver-protocol";
 import { AppEvents, LSP, errMsg, uid, type LspExitEvent } from "../api";
 import type { monaco } from "../monaco-setup";
 import { fileUri, toRange } from "./convert";
-import { Connection, type CancellationToken } from "./jsonrpc";
+import { Connection, ErrorCodes, ResponseError, type CancellationToken } from "./jsonrpc";
 
 /** A language server, as a plugin registers it (see docs/plugins.md). */
 export interface ServerSpec {
@@ -15,6 +15,11 @@ export interface ServerSpec {
   name: string;
   /** Monaco's ids of the languages it serves, e.g. ["go"]. */
   languages: string[];
+  /**
+   * The language ids the server knows files by, where they differ from Monaco's, by file
+   * extension, e.g. { ".tsx": "typescriptreact" }: Monaco calls a .tsx file "typescript".
+   */
+  languageIds?: Record<string, string>;
   command: string;
   args?: string[];
   /** Folders put in front of PATH, e.g. "$HOME/go/bin". */
@@ -54,6 +59,9 @@ export const MAX_RESTARTS = 3;
 
 /** How long a server has to answer shutdown before it is stopped anyway. */
 export const SHUTDOWN_TIMEOUT = 1000;
+
+/** How long after the last edit the diagnostics are asked for, from a server that waits to be asked. */
+export const PULL_DELAY = 300;
 
 /** The status a shell gives a command it can't find. */
 const NOT_FOUND = 127;
@@ -101,8 +109,9 @@ const clientCapabilities: lsp.ClientCapabilities = {
     },
     formatting: {},
     publishDiagnostics: { tagSupport: { valueSet: [1, 2] }, codeDescriptionSupport: true },
+    diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
   },
-  workspace: { configuration: true, workspaceFolders: true },
+  workspace: { configuration: true, workspaceFolders: true, diagnostics: { refreshSupport: true } },
   window: { showMessage: {} },
 };
 
@@ -115,6 +124,14 @@ function section(settings: Record<string, unknown> | undefined, name: string | u
     v = (v as Record<string, unknown>)[part];
   }
   return v ?? null;
+}
+
+/** The language id the server knows a file by: the spec's for its extension, else Monaco's. */
+export function languageId(spec: ServerSpec, model: monaco.editor.ITextModel): string {
+  const name = model.uri.path.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot).toLowerCase() : "";
+  return (ext && spec.languageIds && Object.prototype.hasOwnProperty.call(spec.languageIds, ext) && spec.languageIds[ext]) || model.getLanguageId();
 }
 
 /** Resolves to undefined if `p` takes longer than ms. */
@@ -141,6 +158,14 @@ export class LanguageClient {
   private stopping = false;
   /** Why the handshake failed, until the server's exit is known. */
   private handshakeError = "";
+  /**
+   * For a server that is asked for diagnostics rather than sending them: the last answer's id
+   * of each document, and how often it was asked, so only the latest answer counts.
+   */
+  private pulls = new Map<string, { resultId?: string; asked: number }>();
+  /** The documents whose diagnostics are to be asked for once the edits pause. */
+  private due = new Set<string>();
+  private pullTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly spec: ServerSpec,
@@ -264,8 +289,9 @@ export class LanguageClient {
     if (this.docs.has(uri)) return;
     this.docs.set(uri, model);
     void this.conn.notify("textDocument/didOpen", {
-      textDocument: { uri, languageId: model.getLanguageId(), version: model.getVersionId(), text: model.getValue() },
+      textDocument: { uri, languageId: languageId(this.spec, model), version: model.getVersionId(), text: model.getValue() },
     } satisfies lsp.DidOpenTextDocumentParams);
+    void this.pull(uri);
   }
 
   change(model: monaco.editor.ITextModel, e: monaco.editor.IModelContentChangedEvent) {
@@ -278,6 +304,7 @@ export class LanguageClient {
       textDocument: { uri, version: model.getVersionId() },
       contentChanges,
     } satisfies lsp.DidChangeTextDocumentParams);
+    this.pullSoon(uri);
   }
 
   close(model: monaco.editor.ITextModel) {
@@ -285,6 +312,9 @@ export class LanguageClient {
     if (this.docs.get(uri) !== model) return;
     this.docs.delete(uri);
     void this.conn?.notify("textDocument/didClose", { textDocument: { uri } } satisfies lsp.DidCloseTextDocumentParams);
+    // A server that is asked for diagnostics sends none for a closed file, so they go here.
+    if (this.pulls.delete(uri)) this.events.diagnostics(this, uri, []);
+    this.due.delete(uri);
   }
 
   save(model: monaco.editor.ITextModel) {
@@ -298,6 +328,63 @@ export class LanguageClient {
       textDocument: { uri },
       ...(includeText && { text: model.getValue() }),
     } satisfies lsp.DidSaveTextDocumentParams);
+  }
+
+  // ---------- diagnostics a server waits to be asked for ----------
+
+  private get diagnosticProvider(): lsp.DiagnosticOptions | null {
+    const p = this.capabilities?.diagnosticProvider;
+    return p && typeof p === "object" ? p : null;
+  }
+
+  /**
+   * Asks for a document's diagnostics again once the edits pause. When the server says one
+   * file's diagnostics depend on others, as a type checker's do, every open file's are.
+   */
+  private pullSoon(uri: string) {
+    const provider = this.diagnosticProvider;
+    if (!provider) return;
+    if (provider.interFileDependencies) for (const u of this.docs.keys()) this.due.add(u);
+    else this.due.add(uri);
+    clearTimeout(this.pullTimer);
+    this.pullTimer = setTimeout(() => {
+      const due = [...this.due];
+      this.due.clear();
+      for (const u of due) void this.pull(u);
+    }, PULL_DELAY);
+  }
+
+  /** Asks for every open document's diagnostics again, as a server can ask the client to. */
+  private pullAll() {
+    for (const uri of this.docs.keys()) void this.pull(uri);
+  }
+
+  /** Asks the server for a document's diagnostics, and passes them on as if it had sent them. */
+  private async pull(uri: string) {
+    const provider = this.diagnosticProvider;
+    if (!provider || !this.conn || !this.docs.has(uri)) return;
+    const conn = this.conn;
+    const last = this.pulls.get(uri);
+    const asked = (last?.asked ?? 0) + 1;
+    this.pulls.set(uri, { ...last, asked });
+    let report: lsp.DocumentDiagnosticReport;
+    try {
+      report = await conn.request<lsp.DocumentDiagnosticReport>("textDocument/diagnostic", {
+        textDocument: { uri },
+        ...(provider.identifier && { identifier: provider.identifier }),
+        ...(last?.resultId && { previousResultId: last.resultId }),
+      } satisfies lsp.DocumentDiagnosticParams);
+    } catch (e) {
+      // The server can ask to be asked again, as when the file changed while it was checking.
+      const again = e instanceof ResponseError && (e.code === ErrorCodes.ServerCancelled || e.code === ErrorCodes.ContentModified);
+      if (again && this.conn === conn && this.pulls.get(uri)?.asked === asked) this.pullSoon(uri);
+      else if (!again && this.conn === conn) console.debug(`${this.spec.name}: no diagnostics for ${uri}:`, e);
+      return;
+    }
+    // A later answer counts instead, and a closed file or a stopped server has none.
+    if (this.conn !== conn || this.pulls.get(uri)?.asked !== asked) return;
+    this.pulls.set(uri, { resultId: report?.resultId, asked });
+    if (report?.kind === "full") this.events.diagnostics(this, uri, report.items ?? []);
   }
 
   // ---------- the server's side ----------
@@ -320,6 +407,10 @@ export class LanguageClient {
     conn.onRequest("client/registerCapability", () => null);
     conn.onRequest("client/unregisterCapability", () => null);
     conn.onRequest("window/workDoneProgress/create", () => null);
+    conn.onRequest("workspace/diagnostic/refresh", () => {
+      this.pullAll();
+      return null;
+    });
     conn.onRequest("window/showMessageRequest", (p) => {
       const { type, message } = p as lsp.ShowMessageRequestParams;
       this.events.message(this, message, type === 1);
@@ -366,6 +457,9 @@ export class LanguageClient {
     this.conn = null;
     this.capabilities = null;
     this.docs.clear();
+    this.pulls.clear();
+    this.due.clear();
+    clearTimeout(this.pullTimer);
     this.outbox = Promise.resolve();
     this.events.cleared(this);
   }
