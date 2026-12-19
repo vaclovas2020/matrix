@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +65,21 @@ type StartOptions struct {
 	// Paths go in front of PATH, e.g. "$HOME/go/bin". Variables in them are expanded by the
 	// shell of the machine the server runs on.
 	Paths []string `json:"paths"`
+	// Docker, when set, runs Command in a container of Docker on that machine rather than
+	// on the machine itself.
+	Docker *DockerOptions `json:"docker,omitempty"`
+}
+
+// DockerOptions says how to run a server in Docker. The container gets the workspace at
+// its own path, so the files' addresses are the same in it as outside, and it is removed
+// when the server ends.
+type DockerOptions struct {
+	// Image has the server in it, e.g. "matrix-lsp/gopls".
+	Image string `json:"image"`
+	// Volumes are mounted too, as docker run's -v takes them, e.g. "matrix-go-mod:/go/pkg/mod".
+	Volumes []string `json:"volumes"`
+	// Env is set in the container.
+	Env map[string]string `json:"env"`
 }
 
 // stopGrace is how long a server has to quit once asked, before it is killed.
@@ -73,6 +90,9 @@ const stderrTail = 4 << 10
 
 // whichTimeout bounds checking for a command, which runs the shell's login profile.
 const whichTimeout = 20 * time.Second
+
+// removeTimeout bounds removing the container of a server that was killed.
+const removeTimeout = 10 * time.Second
 
 // process is a running server: its pipes, a way to wait for it and one to kill it.
 type process struct {
@@ -141,20 +161,27 @@ func (s *Service) start(owner window.Target, opts StartOptions) error {
 		return fmt.Errorf("language server %s is already running", opts.ID)
 	}
 	script := startScript(opts)
-	var (
-		p   *process
-		err error
-	)
-	if opts.ConnID == remotefs.LocalID {
-		p, err = startLocal(script)
-	} else {
-		var c *sshconn.Conn
-		if c, err = s.reg.Get(opts.ConnID); err == nil {
+	if opts.Docker != nil {
+		image := strings.TrimSpace(opts.Docker.Image)
+		if image == "" || strings.HasPrefix(image, "-") {
+			return fmt.Errorf("a language server in Docker needs an image, not %q", opts.Docker.Image)
+		}
+		script = dockerScript(opts)
+	}
+	c, err := s.conn(opts.ConnID)
+	var p *process
+	if err == nil {
+		if c == nil {
+			p, err = startLocal(script)
+		} else {
 			p, err = startRemote(c, script)
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("starting %s: %w", opts.Command, err)
+	}
+	if opts.Docker != nil {
+		p.kill = alsoRemove(p.kill, c, containerName(opts.ID), opts.Paths)
 	}
 	srv := &server{p: p, owner: owner, done: make(chan struct{})}
 	s.mu.Lock()
@@ -228,12 +255,9 @@ func (s *Service) Which(ctx context.Context, connID, command string, paths []str
 	}
 	ctx, cancel := context.WithTimeout(ctx, whichTimeout)
 	defer cancel()
-	var c *sshconn.Conn
-	if connID != remotefs.LocalID {
-		var err error
-		if c, err = s.reg.Get(connID); err != nil {
-			return "", err
-		}
+	c, err := s.conn(connID)
+	if err != nil {
+		return "", err
 	}
 	res, err := shell.Run(ctx, c, whichScript(command, paths), "")
 	if err != nil || res.Code != 0 {
@@ -245,6 +269,44 @@ func (s *Service) Which(ctx context.Context, connID, command string, paths []str
 		out = after
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// HasImage reports whether Docker is on the machine of connID, running, and has image, so a
+// server can start in it.
+func (s *Service) HasImage(ctx context.Context, connID, image string, paths []string) (bool, error) {
+	if strings.TrimSpace(image) == "" {
+		return false, errors.New("no image to look for")
+	}
+	ctx, cancel := context.WithTimeout(ctx, whichTimeout)
+	defer cancel()
+	c, err := s.conn(connID)
+	if err != nil {
+		return false, err
+	}
+	res, err := shell.Run(ctx, c, pathPrefix(paths)+dockerCheck(image)+"exit 0", "")
+	if err != nil {
+		return false, err
+	}
+	return res.Code == 0, nil
+}
+
+// conn is the SSH connection of connID, or nil for this Mac.
+func (s *Service) conn(connID string) (*sshconn.Conn, error) {
+	if connID == remotefs.LocalID {
+		return nil, nil
+	}
+	return s.reg.Get(connID)
+}
+
+// alsoRemove makes kill also remove the server's container: killing the docker command
+// that runs it may leave it running.
+func alsoRemove(kill func(), c *sshconn.Conn, name string, paths []string) func() {
+	return func() {
+		kill()
+		ctx, cancel := context.WithTimeout(context.Background(), removeTimeout)
+		defer cancel()
+		_, _ = shell.Run(ctx, c, pathPrefix(paths)+"docker rm -f "+sshconn.ShellQuote(name)+" >/dev/null 2>&1", "")
+	}
 }
 
 // pump passes the server's messages to its window until its output ends, then reports
@@ -352,4 +414,59 @@ func startScript(opts StartOptions) string {
 // whichScript is the shell code that prints where command is, after a marker line.
 func whichScript(command string, paths []string) string {
 	return pathPrefix(paths) + "echo " + whichMarker + "; command -v " + sshconn.ShellQuote(command)
+}
+
+// containerName is the name of the container a server runs in: its id, with what Docker
+// doesn't allow in a name left out.
+func containerName(id string) string {
+	return "matrix-lsp-" + strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '.' || r == '-' {
+			return r
+		}
+		return -1
+	}, id)
+}
+
+// dockerCheck is the shell code that exits with 127, as for a missing command, when Docker
+// isn't there or running, or hasn't the image.
+func dockerCheck(image string) string {
+	return "command -v docker >/dev/null 2>&1 || exit 127; docker image inspect " + sshconn.ShellQuote(image) + " >/dev/null 2>&1 || exit 127; "
+}
+
+// dockerScript is the shell code that starts the server in a container, with the workspace
+// mounted at its own path and the container's folder set to it.
+func dockerScript(opts StartOptions) string {
+	d := opts.Docker
+	var b strings.Builder
+	b.WriteString(pathPrefix(opts.Paths))
+	b.WriteString(dockerCheck(d.Image))
+	b.WriteString("exec docker run --rm -i --init --name ")
+	b.WriteString(sshconn.ShellQuote(containerName(opts.ID)))
+	word := func(flag, value string) {
+		b.WriteString(" ")
+		b.WriteString(flag)
+		b.WriteString(" ")
+		b.WriteString(sshconn.ShellQuote(value))
+	}
+	if opts.Root != "" {
+		word("-v", opts.Root+":"+opts.Root)
+		word("-w", opts.Root)
+	}
+	for _, v := range d.Volumes {
+		if v = strings.TrimSpace(v); v != "" {
+			word("-v", v)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(d.Env)) {
+		word("-e", k+"="+d.Env[k])
+	}
+	b.WriteString(" ")
+	b.WriteString(sshconn.ShellQuote(d.Image))
+	b.WriteString(" ")
+	b.WriteString(sshconn.ShellQuote(opts.Command))
+	for _, a := range opts.Args {
+		b.WriteString(" ")
+		b.WriteString(sshconn.ShellQuote(a))
+	}
+	return b.String()
 }

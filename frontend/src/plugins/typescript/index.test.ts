@@ -1,6 +1,11 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { registerServer as register, resetLanguageServers } from "../../lsp/servers";
 import type { MatrixPluginAPI } from "../api";
 import typescript, { LAUNCHER, TS_SERVER } from ".";
+
+vi.mock("../../monaco-setup", () => ({ monaco: {} }));
+
+afterEach(resetLanguageServers);
 
 it("registers a TypeScript server, picked by a launcher, and installs TypeScript 7 with npm", async () => {
   const registerServer = vi.fn<MatrixPluginAPI["languages"]["registerServer"]>(() => () => {});
@@ -21,4 +26,9 @@ it("prefers the project's TypeScript 7, then the one on PATH, then typescript-la
   expect(lines[2]).toContain("exec tsc --lsp --stdio");
   expect(lines[3]).toContain("exec typescript-language-server --stdio");
   expect(lines[4]).toBe("exit 127");
+});
+
+it("runs the same launcher in Docker too, in an image of Node with TypeScript", () => {
+  expect(TS_SERVER.docker).toEqual({ image: "matrix-lsp/typescript", dockerfile: "FROM node:lts-slim\nRUN npm install -g typescript\n" });
+  expect(() => register("typescript", TS_SERVER)()).not.toThrow();
 });

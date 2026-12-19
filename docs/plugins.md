@@ -148,6 +148,14 @@ api.languages.registerServer({
   initializationOptions: {}, // sent with initialize
   settings: { gopls: {} },   // what workspace/configuration answers, by section
   install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
+  docker: {                  // how to run it in Docker instead, which Matrix offers too
+    image: "matrix-lsp/gopls",
+    dockerfile: "FROM golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
+    command: "gopls",        // in the container; the server's own when left out
+    args: [],                // likewise
+    volumes: ["matrix-go-mod:/go/pkg/mod"], // mounted too, as docker run -v takes them
+    env: { GOTOOLCHAIN: "auto" },           // set in the container
+  },
 });
 ```
 
@@ -165,6 +173,22 @@ the server again and starts it. A plugin without `install` gets a message saying
 isn't installed. Either way, the status bar shows "gopls: not installed", which can be clicked
 to ask again.
 
+A server with `docker` can run in Docker on the workspace's machine too, and the same
+question offers that: **Install gopls** or **Run in Docker**. Running in Docker builds the
+image from `docker.dockerfile` in a terminal there (`docker build --pull -t <image> -`) unless
+it is built already, then starts the server in a container of it:
+
+```sh
+docker run --rm -i --init --name matrix-lsp-<id> -v <folder>:<folder> -w <folder> [-v <volume>]… [-e NAME=value]… <image> <command> <args>…
+```
+
+The workspace is mounted at its own path, so files have the same addresses in the container
+as outside it. Folders outside the workspace aren't there. When Docker isn't installed or
+running, or the image isn't built, the server counts as not installed, and the question offers
+to build the image or install the server on the machine itself. The choice is kept per server
+and machine, for every window. A ready server that can run in Docker has an entry in the status
+bar, "gopls" or "gopls · Docker", and clicking it offers to run it the other way.
+
 The status bar counts the errors and warnings in the open files. Its tooltip lists the servers
 and their state. Servers can send their diagnostics, or wait to be asked for them
 (`diagnosticProvider`), as TypeScript 7's does: Matrix then asks for each file's when it opens,
@@ -175,7 +199,10 @@ The TypeScript plugin's server is a launcher, `sh -c`, that runs in the workspac
 picks one: the project's own TypeScript 7 or later (`node_modules/.bin/tsc --lsp --stdio`),
 else the one on PATH, else `typescript-language-server --stdio`, which serves older versions
 but can't run TypeScript 7. With none of them, it exits with status 127, as a missing command
-does, so Matrix offers the install (`npm install -g typescript`).
+does, so Matrix offers the install (`npm install -g typescript`). In Docker, the same launcher
+runs in an image of Node with TypeScript 7. The project's own TypeScript 7 is built for the
+system it was installed on, so on a Mac its `--version` fails in the container's Linux, and the
+image's TypeScript serves it.
 
 Files are opened on the server with Monaco's language id, unless `languageIds` gives another
 for their extension. Monaco calls `.tsx` files `typescript`, for example, while TypeScript

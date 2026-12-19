@@ -9,6 +9,7 @@ import { fakeServer, flush } from "../test/lsp";
 import * as terminals from "../terminals";
 import type { ServerSpec } from "./client";
 import { installWorkerFallback } from "./fallback";
+import { buildCommand, DOCKER_PATHS, runtimeOf, setRuntime } from "./runtime";
 import { opener, registerServer, resetLanguageServers, retry, startLanguageServers, useLanguageServers } from "./servers";
 
 vi.mock("../monaco-setup", async () => ({ monaco: await import("monaco-editor/editor/editor.api") }));
@@ -344,6 +345,249 @@ describe("a server that isn't installed", () => {
     dialog.resolve("install");
     await flush();
     expect(useApp.getState().terms).toEqual([]);
+  });
+});
+
+describe("running in Docker", () => {
+  const docker = { image: "matrix-lsp/gopls", dockerfile: "FROM golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n" };
+  const build = buildCommand(docker);
+  const dialog = () => vi.waitUntil(() => useApp.getState().dialog);
+  const lastOpts = () => vi.mocked(LSP.Start).mock.calls[vi.mocked(LSP.Start).mock.calls.length - 1][0];
+
+  async function missing(s: Partial<ServerSpec> = {}) {
+    const server = fakeServer({ initialize: () => new Promise(() => {}) });
+    register({ docker, ...s });
+    open(main);
+    await vi.waitFor(() => expect(server.started).toHaveLength(1));
+    await flush();
+    await server.exit(127);
+    return server;
+  }
+
+  /** The server starts again and becomes ready, wherever it now runs. */
+  async function readyAgain() {
+    fakeServer();
+    await vi.waitFor(() => expect(servers()[0]?.state).toBe("ready"));
+  }
+
+  const endInstall = () => useApp.setState((s) => ({ terms: s.terms.map((t) => ({ ...t, exited: true })) }));
+
+  it("refuses Docker settings it can't use", () => {
+    const bad: [unknown, string][] = [
+      [null, "says how to run it in Docker"],
+      [{ dockerfile: "FROM x" }, "needs an image"],
+      [{ image: "img", dockerfile: " " }, "needs a Dockerfile"],
+      [{ image: "--privileged", dockerfile: "FROM x" }, "isn't an image"],
+      [{ image: "img", dockerfile: "FROM x", command: "" }, "can't be empty"],
+      [{ image: "img", dockerfile: "FROM x", args: [1] }, "lists of strings"],
+      [{ image: "img", dockerfile: "FROM x", volumes: "a:b" }, "lists of strings"],
+      [{ image: "img", dockerfile: "FROM x", env: { A: 1 } }, "maps names to strings"],
+      [{ image: "img", dockerfile: "FROM x", env: null }, "maps names to strings"],
+    ];
+    for (const [d, message] of bad) expect(() => register({ docker: d as never })).toThrow(message);
+  });
+
+  it("keeps its own copy of the Docker settings", async () => {
+    const own = { image: "img", dockerfile: "FROM x", args: ["a"], volumes: ["v:/v"], env: { A: "1" } };
+    setRuntime("gopls", "me@box", "docker");
+    const server = fakeServer();
+    register({ docker: own });
+    own.args.push("b");
+    own.volumes.push("w:/w");
+    own.env.A = "2";
+    open(main);
+    await vi.waitFor(() => expect(server.started).toHaveLength(1));
+    expect(server.started[0]).toMatchObject({ args: ["a"], docker: { image: "img", volumes: ["v:/v"], env: { A: "1" } } });
+  });
+
+  it("offers to install the server or run it in Docker, and builds its image when Docker is picked", async () => {
+    await missing();
+    const d = await dialog();
+    expect(d).toMatchObject({
+      title: "gopls isn't installed",
+      message: "gopls isn't installed on me@box. Install it there, or run it in Docker?",
+      detail: `On me@box: ${spec.install!.command}\nIn Docker: ${build}`,
+    });
+    expect(d.kind === "confirm" && d.buttons.map((b) => [b.id, b.label, !!b.primary])).toEqual([
+      ["install", "Install gopls", true],
+      ["docker", "Run in Docker", false],
+      ["later", "Not now", false],
+    ]);
+    vi.mocked(LSP.HasImage).mockResolvedValue(false);
+    d.resolve("docker");
+    await vi.waitFor(() => expect(useApp.getState().terms).toHaveLength(1));
+    expect(useApp.getState().terms[0]).toMatchObject({ title: "Build gopls image" });
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ command: build }));
+    expect(LSP.HasImage).toHaveBeenCalledWith("c1", "matrix-lsp/gopls", DOCKER_PATHS);
+    expect(runtimeOf("gopls", "me@box")).toBe("docker");
+
+    // The image is built.
+    vi.mocked(LSP.HasImage).mockResolvedValue(true);
+    endInstall();
+    await readyAgain();
+    expect(lastOpts()).toMatchObject({ docker: { image: "matrix-lsp/gopls" } });
+    expect(servers()[0]).toMatchObject({ runtime: "docker", docker: true });
+  });
+
+  it("runs it in Docker at once when the image is built already", async () => {
+    await missing();
+    vi.mocked(LSP.HasImage).mockResolvedValue(true);
+    (await dialog()).resolve("docker");
+    await readyAgain();
+    expect(lastOpts()).toMatchObject({ docker: { image: "matrix-lsp/gopls" } });
+    expect(useApp.getState().terms).toEqual([]);
+  });
+
+  it("says when Docker still can't run it after the build", async () => {
+    await missing();
+    vi.mocked(LSP.HasImage).mockResolvedValue(false);
+    (await dialog()).resolve("docker");
+    await vi.waitFor(() => expect(useApp.getState().terms).toHaveLength(1));
+    useApp.setState({ terms: [] });
+    await vi.waitFor(() =>
+      expect(useApp.getState().toast).toMatchObject({ text: "gopls still can't start in Docker on me@box. Is Docker running?", error: true }),
+    );
+  });
+
+  it("offers to build the image, or to install the server, when it can't start in Docker", async () => {
+    setRuntime("gopls", "me@box", "docker");
+    await missing();
+    const d = await dialog();
+    expect(d).toMatchObject({
+      title: "gopls can't start in Docker",
+      message: "gopls's Docker image isn't built on me@box, or Docker isn't running there. Build it, or install gopls on me@box itself?",
+    });
+    expect(d.kind === "confirm" && d.buttons.map((b) => [b.id, b.label, !!b.primary])).toEqual([
+      ["docker", "Build Docker Image", true],
+      ["install", "Install gopls", false],
+      ["later", "Not now", false],
+    ]);
+    // gopls is on the machine already.
+    vi.mocked(LSP.Which).mockResolvedValue("/home/me/go/bin/gopls");
+    d.resolve("install");
+    await readyAgain();
+    expect(lastOpts()).not.toHaveProperty("docker");
+    expect(runtimeOf("gopls", "me@box")).toBe("local");
+    expect(useApp.getState().terms).toEqual([]);
+  });
+
+  it("builds the image at once when it can't start in Docker and that is picked", async () => {
+    setRuntime("gopls", "me@box", "docker");
+    await missing();
+    (await dialog()).resolve("docker");
+    await vi.waitFor(() => expect(useApp.getState().terms).toHaveLength(1));
+    expect(LSP.HasImage).not.toHaveBeenCalled();
+  });
+
+  it("installs it when it isn't on the machine either", async () => {
+    setRuntime("gopls", "me@box", "docker");
+    await missing();
+    vi.mocked(LSP.Which).mockResolvedValue("");
+    (await dialog()).resolve("install");
+    await vi.waitFor(() => expect(useApp.getState().terms).toHaveLength(1));
+    expect(Term.Open).toHaveBeenCalledWith(expect.objectContaining({ command: spec.install!.command }));
+  });
+
+  it("offers only Docker when the plugin can't install the server", async () => {
+    await missing({ install: undefined });
+    const d = await dialog();
+    expect(d).toMatchObject({ message: "gopls isn't installed on me@box. Run it in Docker?", detail: build });
+    expect(d.kind === "confirm" && d.buttons.map((b) => [b.id, !!b.primary])).toEqual([
+      ["docker", true],
+      ["later", false],
+    ]);
+    d.resolve("later");
+    await flush();
+    setRuntime("gopls", "me@box", "docker");
+    retry(servers()[0].key);
+    expect(await dialog()).toMatchObject({ message: "gopls isn't installed on me@box. Run it in Docker?" });
+  });
+
+  it("asks only to build the image when it can't start in Docker and can't be installed", async () => {
+    setRuntime("gopls", "me@box", "docker");
+    await missing({ install: undefined });
+    expect(await dialog()).toMatchObject({ message: "gopls's Docker image isn't built on me@box, or Docker isn't running there. Build it?", detail: build });
+  });
+
+  it("says when it can't check for the image", async () => {
+    await missing();
+    vi.mocked(LSP.HasImage).mockRejectedValue(new Error("not connected"));
+    (await dialog()).resolve("docker");
+    await vi.waitFor(() => expect(useApp.getState().toast).toMatchObject({ text: "Cannot check for gopls: not connected", error: true }));
+    expect(useApp.getState().terms).toEqual([]);
+  });
+
+  describe("switching where a ready server runs", () => {
+    async function readyServer(s: Partial<ServerSpec> = {}) {
+      fakeServer();
+      register({ docker, ...s });
+      open(main);
+      await vi.waitFor(() => expect(servers()[0]?.state).toBe("ready"));
+    }
+
+    it("runs it in Docker from its entry", async () => {
+      await readyServer();
+      expect(servers()[0]).toMatchObject({ runtime: "local", docker: true });
+      retry(servers()[0].key);
+      const d = await dialog();
+      expect(d).toMatchObject({ title: "Run gopls in Docker on me@box?", message: "gopls runs on me@box. Run it in Docker on me@box instead?" });
+      vi.mocked(LSP.HasImage).mockResolvedValue(true);
+      d.resolve("switch");
+      await vi.waitFor(() => expect(servers()[0]?.runtime).toBe("docker"));
+      await readyAgain();
+      expect(lastOpts()).toMatchObject({ docker: { image: "matrix-lsp/gopls" } });
+    });
+
+    it("runs it on the machine again", async () => {
+      setRuntime("gopls", "me@box", "docker");
+      await readyServer();
+      retry(servers()[0].key);
+      const d = await dialog();
+      expect(d).toMatchObject({ title: "Run gopls on me@box?", message: "gopls runs in Docker on me@box. Run it on me@box instead?" });
+      expect(d.kind === "confirm" && d.buttons[0].label).toBe("Run on me@box");
+      vi.mocked(LSP.Which).mockResolvedValue("/home/me/go/bin/gopls");
+      d.resolve("switch");
+      await vi.waitFor(() => expect(servers()[0]?.runtime).toBe("local"));
+      await readyAgain();
+      expect(lastOpts()).not.toHaveProperty("docker");
+    });
+
+    it("starts it on the machine, where its entry then says it's missing, when nothing installs it there", async () => {
+      setRuntime("gopls", "me@box", "docker");
+      await readyServer({ install: undefined });
+      retry(servers()[0].key);
+      vi.mocked(LSP.Which).mockResolvedValue("");
+      (await dialog()).resolve("switch");
+      await vi.waitFor(() => expect(servers()[0]?.runtime).toBe("local"));
+      expect(useApp.getState().terms).toEqual([]);
+    });
+
+    it("leaves it be when cancelled, and offers nothing for a server that can't run in Docker", async () => {
+      await readyServer();
+      retry(servers()[0].key);
+      (await dialog()).resolve("cancel");
+      await flush();
+      expect(runtimeOf("gopls", "me@box")).toBe("local");
+      useApp.getState().dialog?.resolve(null);
+      for (const d of disposers.splice(0)) d();
+      await readyServer({ docker: undefined });
+      retry(servers()[0].key);
+      await flush();
+      expect(useApp.getState().dialog).toBeNull();
+    });
+
+    it("follows a choice another window made", async () => {
+      await readyServer();
+      setRuntime("gopls", "me@box", "docker");
+      window.dispatchEvent(new StorageEvent("storage", { key: "matrix.lsp.runtime" }));
+      await vi.waitFor(() => expect(servers()[0]?.runtime).toBe("docker"));
+      await readyAgain();
+      // Nothing changed this time.
+      const starts = vi.mocked(LSP.Start).mock.calls.length;
+      window.dispatchEvent(new StorageEvent("storage", { key: "matrix.lsp.runtime" }));
+      await flush();
+      expect(vi.mocked(LSP.Start).mock.calls.length).toBe(starts);
+    });
   });
 });
 

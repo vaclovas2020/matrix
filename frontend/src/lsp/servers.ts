@@ -1,7 +1,8 @@
 // The language servers of this window: those plugins registered, and a client for each in
 // the open workspace. A server starts the first time a file of its languages opens, and
 // stops when the workspace closes or disconnects, or when its plugin is disabled. When a
-// server isn't installed, Matrix offers to install it in a terminal.
+// server isn't installed, Matrix offers to install it in a terminal, or, for a server that
+// can run in Docker, to build its image and run it in Docker instead (see runtime.ts).
 import type * as lsp from "vscode-languageserver-protocol";
 import { create } from "zustand";
 import { LSP, errMsg, uid } from "../api";
@@ -12,6 +13,7 @@ import { LanguageClient, type ClientEvents, type Place, type ServerSpec, type Se
 import { countProblems, modelUri, toMarker, uriPath } from "./convert";
 import { setCheckedLanguages, setServed, type Served } from "./fallback";
 import { disposePreviews, registerFeatures } from "./features";
+import { DOCKER_PATHS, buildCommand, onRuntimeChanged, runtimeOf, setRuntime, type DockerSpec, type Runtime } from "./runtime";
 
 /** A server as the status bar shows it. */
 export interface ServerStatus {
@@ -20,6 +22,10 @@ export interface ServerStatus {
   state: ServerState;
   where: string;
   error: string;
+  /** Where it runs. */
+  runtime: Runtime;
+  /** Whether it can run in Docker too, so its entry offers to switch. */
+  docker: boolean;
 }
 
 interface LanguageServersState {
@@ -66,13 +72,45 @@ function validate(spec: ServerSpec) {
     throw new Error("A language server needs the languages it serves");
   if (spec.languageIds !== undefined && (!spec.languageIds || typeof spec.languageIds !== "object" || Object.values(spec.languageIds).some((l) => typeof l !== "string")))
     throw new Error("A language server's languageIds map file extensions to language ids");
+  if (spec.docker !== undefined) validateDocker(spec.docker);
   if (registrations.some((r) => r.spec.id === spec.id)) throw new Error(`Something else already uses the id "${spec.id}"`);
 }
+
+const isStrings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+function validateDocker(d: DockerSpec) {
+  if (!d || typeof d !== "object") throw new Error("A language server's docker says how to run it in Docker");
+  for (const [k, what] of [["image", "an image"], ["dockerfile", "a Dockerfile"]] as const)
+    if (typeof d[k] !== "string" || !d[k].trim()) throw new Error(`A language server in Docker needs ${what}`);
+  if (d.image.trim().startsWith("-")) throw new Error(`"${d.image}" isn't an image`);
+  if (d.command !== undefined && (typeof d.command !== "string" || !d.command.trim())) throw new Error("A language server's command in Docker can't be empty");
+  if ((d.args !== undefined && !isStrings(d.args)) || (d.volumes !== undefined && !isStrings(d.volumes)))
+    throw new Error("A language server's args and volumes in Docker are lists of strings");
+  if (d.env !== undefined && (!d.env || typeof d.env !== "object" || Object.values(d.env).some((v) => typeof v !== "string")))
+    throw new Error("A language server's env in Docker maps names to strings");
+}
+
+/** A copy of a server's Docker settings, so the plugin can't change them later. */
+const copyDocker = (d: DockerSpec): DockerSpec => ({
+  ...d,
+  ...(d.args && { args: [...d.args] }),
+  ...(d.volumes && { volumes: [...d.volumes] }),
+  ...(d.env && { env: { ...d.env } }),
+});
 
 /** Adds a plugin's language server. Returns what stops it and takes it away. */
 export function registerServer(plugin: string, spec: ServerSpec): () => void {
   validate(spec);
-  const reg: Registration = { key: uid(), plugin, spec: { ...spec, languages: [...spec.languages], ...(spec.languageIds && { languageIds: { ...spec.languageIds } }) } };
+  const reg: Registration = {
+    key: uid(),
+    plugin,
+    spec: {
+      ...spec,
+      languages: [...spec.languages],
+      ...(spec.languageIds && { languageIds: { ...spec.languageIds } }),
+      ...(spec.docker && { docker: copyDocker(spec.docker) }),
+    },
+  };
   registrations.push(reg);
   if (started) for (const model of openModels()) startFor(model);
   return () => {
@@ -208,6 +246,8 @@ function publish() {
     state: c.state,
     where: c.place.where,
     error: c.error,
+    runtime: c.runtime,
+    docker: !!c.spec.docker,
   }));
   useLanguageServers.setState({ servers });
   // Monaco's own worker checks what no running server checks.
@@ -231,60 +271,141 @@ function publishProblems() {
 
 // ---------- installing ----------
 
+/** Where a server runs, for messages: "on me@box" or "in Docker on me@box". */
+const placeName = (client: LanguageClient, runtime: Runtime) => `${runtime === "docker" ? "in Docker " : ""}on ${client.place.where}`;
+
+/** What installs a server for running it there: its install command, or building its image. */
+function installCommand(client: LanguageClient, runtime: Runtime): string | undefined {
+  const { install, docker } = client.spec;
+  return runtime === "docker" ? docker && buildCommand(docker) : install?.command;
+}
+
 /**
  * Offers to install a server that isn't there, once per server and connection, or again when
  * `ask` is set, as when its status-bar entry is clicked. Installing runs the plugin's command
- * in a terminal; when that ends, the server starts if it is found then.
+ * in a terminal, or builds the server's Docker image there for running it in Docker; when
+ * that ends, the server starts if it is found then.
  */
 export async function offerInstall(client: LanguageClient, ask = false) {
   const key = `${client.spec.id}@${client.place.connId}`;
   if (offered.has(key) && !ask) return;
   offered.add(key);
-  const { name, install } = client.spec;
+  const { name, install, docker } = client.spec;
   const { where } = client.place;
-  if (!install) {
+  if (!install && !docker) {
     toast(`${name} isn't installed on ${where}.`, true);
     return;
   }
-  const choice = await confirmDialog(`${name} isn't installed`, `${name} isn't installed on ${where}. Install it?`, [
-    { id: "install", label: install.label || "Install", primary: true },
-    { id: "later", label: "Not now" },
-  ], install.command);
-  if (choice !== "install" || !current(client)) return;
+  const inDocker = client.runtime === "docker";
+  const local = install && { id: "install", label: install.label || "Install", primary: !inDocker };
+  const container = docker && { id: "docker", label: inDocker ? "Build Docker Image" : "Run in Docker", primary: inDocker || !install };
+  const both = !!(local && container);
+  const message = inDocker
+    ? `${name}'s Docker image isn't built on ${where}, or Docker isn't running there. ${both ? `Build it, or install ${name} on ${where} itself?` : "Build it?"}`
+    : `${name} isn't installed on ${where}. ${both ? "Install it there, or run it in Docker?" : container ? "Run it in Docker?" : "Install it?"}`;
+  const buttons = (inDocker ? [container, local] : [local, container]).filter((b) => !!b);
+  const detail = both
+    ? `On ${where}: ${installCommand(client, "local")}\nIn Docker: ${installCommand(client, "docker")}`
+    : installCommand(client, container ? "docker" : "local");
+  const choice = await confirmDialog(inDocker ? `${name} can't start in Docker` : `${name} isn't installed`, message, [...buttons, { id: "later", label: "Not now" }], detail);
+  if (choice === "install") await runOn(client, "local", inDocker);
+  else if (choice === "docker") await runOn(client, "docker", !inDocker);
+}
+
+/**
+ * Runs a server on its machine or in Docker there from now on. When `check` is set, as when
+ * it ran elsewhere, it starts again at once if it is there already; otherwise it is installed
+ * first, as offerInstall says.
+ */
+async function runOn(client: LanguageClient, runtime: Runtime, check: boolean) {
+  if (!current(client)) return;
+  setRuntime(client.spec.id, client.place.where, runtime);
+  if (check) {
+    const found = await isThere(client, runtime);
+    if (found === null || !current(client)) return;
+    if (found) return relaunch(client);
+  }
+  const command = installCommand(client, runtime);
+  if (!command) {
+    // Nothing installs it there: it starts, and its entry says it isn't installed.
+    return relaunch(client);
+  }
+  const { name, install } = client.spec;
   const tag = `lsp-install:${uid()}`;
-  void newTerminal(defaultTermKind(), install.command, "panel", { title: install.label || `Install ${name}`, tag });
+  const title = runtime === "docker" ? `Build ${name} image` : install?.label || `Install ${name}`;
+  void newTerminal(defaultTermKind(), command, "panel", { title, tag });
   const stop = useApp.subscribe((s) => {
     const term = s.terms.find((t) => t.tag === tag);
     if (term && !term.exited) return;
     stop();
-    void installed(client);
+    void installed(client, runtime);
   });
+}
+
+/** Whether a server can start there now, or null when that can't be checked, which a toast says. */
+async function isThere(client: LanguageClient, runtime: Runtime): Promise<boolean | null> {
+  const { spec, place: at } = client;
+  try {
+    return runtime === "docker" && spec.docker
+      ? await LSP.HasImage(at.connId, spec.docker.image, DOCKER_PATHS)
+      : !!(await LSP.Which(at.connId, spec.command, spec.paths ?? []));
+  } catch (e) {
+    toast(`Cannot check for ${spec.name}: ${errMsg(e)}`, true);
+    return null;
+  }
+}
+
+/** Stops a server and starts it again, as it is now chosen to run. */
+async function relaunch(client: LanguageClient) {
+  await client.stop();
+  if (current(client)) client.restart();
 }
 
 /** Whether a client still runs its server in the open workspace. */
 const current = (client: LanguageClient) => [...clients.values()].includes(client);
 
 /** Starts a server after its install ended, if it is found now. */
-async function installed(client: LanguageClient) {
+async function installed(client: LanguageClient, runtime: Runtime) {
   if (!current(client)) return;
-  const { spec, place: at } = client;
-  let found = "";
-  try {
-    found = await LSP.Which(at.connId, spec.command, spec.paths ?? []);
-  } catch (e) {
-    toast(`Cannot check for ${spec.name}: ${errMsg(e)}`, true);
-    return;
-  }
-  if (!current(client)) return;
-  if (found) client.restart();
-  else toast(`${spec.name} still isn't installed on ${at.where}.`, true);
+  const found = await isThere(client, runtime);
+  if (found === null || !current(client)) return;
+  const { name } = client.spec;
+  const { where } = client.place;
+  if (found) void relaunch(client);
+  else if (runtime === "docker") toast(`${name} still can't start in Docker on ${where}. Is Docker running?`, true);
+  else toast(`${name} still isn't installed on ${where}.`, true);
 }
 
-/** What clicking a server's entry in the status bar does: offers the install, or starts a failed one again. */
+/** Offers to run a ready server in Docker when it runs on its machine, and the reverse. */
+export async function offerSwitch(client: LanguageClient) {
+  const { name } = client.spec;
+  const to: Runtime = client.runtime === "docker" ? "local" : "docker";
+  const choice = await confirmDialog(
+    `Run ${name} ${placeName(client, to)}?`,
+    `${name} runs ${placeName(client, client.runtime)}. Run it ${placeName(client, to)} instead?`,
+    [
+      { id: "switch", label: to === "docker" ? "Run in Docker" : `Run on ${client.place.where}`, primary: true },
+      { id: "cancel", label: "Cancel" },
+    ],
+  );
+  if (choice === "switch") await runOn(client, to, true);
+}
+
+/**
+ * What clicking a server's entry in the status bar does: offers the install, starts a failed
+ * one again, or offers to run a ready one elsewhere.
+ */
 export function retry(key: string) {
   const client = [...clients.values()].find((c) => c.key === key);
   if (client?.state === "missing") void offerInstall(client, true);
   else if (client?.state === "failed") client.restart();
+  else if (client?.state === "ready" && client.spec.docker) void offerSwitch(client);
+}
+
+/** Another window changed where servers run: those that run elsewhere start again. */
+function runtimesChanged() {
+  for (const c of clients.values())
+    if (c.spec.docker && c.state !== "stopped" && runtimeOf(c.spec.id, c.place.where) !== c.runtime) void relaunch(c);
 }
 
 // ---------- going to a definition ----------
@@ -320,6 +441,7 @@ export function startLanguageServers() {
   monaco.editor.onWillDisposeModel(fileClosed);
   monaco.editor.registerEditorOpener(opener);
   buffers.onSaved(fileSaved);
+  onRuntimeChanged(runtimesChanged);
   useApp.subscribe((s, prev) => {
     if (s.conn !== prev.conn || s.root !== prev.root) workspaceChanged();
   });

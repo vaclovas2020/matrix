@@ -34,6 +34,13 @@ export const TS_SERVER = {
   paths: ["$HOME/.npm-global/bin", "$HOME/.volta/bin"],
   // TypeScript 7, whose server is built in.
   install: { command: "npm install -g typescript", label: "Install TypeScript" },
+  // Or in Docker, in an image of Node with TypeScript 7, with the same launcher. A project's
+  // own TypeScript 7 in node_modules is built for the machine it was installed on, which
+  // may not be the container's Linux; then the image's TypeScript serves it.
+  docker: {
+    image: "matrix-lsp/typescript",
+    dockerfile: "FROM node:lts-slim\nRUN npm install -g typescript\n",
+  },
 };
 
 const typescript: PluginModule = {
