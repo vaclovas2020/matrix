@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppEvents, Plugins, errMsg, type Plugin, type PluginListing } from "../api";
 import { syncPlugins, usePlugins } from "../plugins/host";
 import { confirmDialog, toast } from "../store";
-import { Button, Icon } from "./ui";
+import { Button, Icon, inputClass } from "./ui";
 
 export const MARKETPLACE_HOST = "marketplace.matrixcode.app";
 
@@ -76,6 +76,15 @@ function AutoUpdateSwitch() {
   );
 }
 
+/** Whether a listing has every word of the search in its name, author, description or id. */
+function matchesSearch(l: PluginListing, search: string): boolean {
+  const text = [l.name, l.author, l.description, l.id].join("\n").toLowerCase();
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
 /** Installs a plugin from a .zip or folder the user picks, once they agree. */
 export async function installFromFile(): Promise<boolean> {
   try {
@@ -98,6 +107,7 @@ export function PluginsView() {
   const list = usePlugins((s) => s.list);
   const [catalogue, setCatalogue] = useState<{ listings?: PluginListing[]; error?: string } | null>(null);
 
+  const [search, setSearch] = useState("");
   const request = useRef(0);
 
   const fetchCatalogue = useCallback(async () => {
@@ -124,6 +134,8 @@ export function PluginsView() {
   const installed = new Map((list ?? []).filter((p) => !p.builtin).map((p) => [p.id, p.version]));
   // Newer versions the marketplace has of installed plugins.
   const updates = new Map((catalogue?.listings ?? []).filter((l) => l.newer).map((l) => [l.id, l]));
+  const listings = catalogue?.listings ?? [];
+  const found = listings.filter((l) => matchesSearch(l, search.trim()));
 
   return (
     <div className="absolute inset-0 overflow-auto bg-app">
@@ -151,6 +163,20 @@ export function PluginsView() {
         <section aria-label="Marketplace">
           <div className="mb-2 flex items-center gap-2">
             <h2 className="flex-1 text-[11px] font-semibold tracking-wide text-fg-muted uppercase">Marketplace</h2>
+            {listings.length > 0 && (
+              <input
+                type="search"
+                aria-label="Search the marketplace"
+                placeholder="Search"
+                className={`${inputClass} max-w-56`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
+            )}
             <Button onClick={loadCatalogue} disabled={!catalogue}>
               Refresh
             </Button>
@@ -163,11 +189,13 @@ export function PluginsView() {
               <p className="text-[12px] text-fg-muted select-text">{catalogue.error}</p>
               <Button onClick={loadCatalogue}>Retry</Button>
             </div>
-          ) : catalogue.listings!.length === 0 ? (
+          ) : listings.length === 0 ? (
             <p className="text-fg-muted">The marketplace has no plugins yet.</p>
+          ) : found.length === 0 ? (
+            <p className="text-fg-muted">No plugins match “{search.trim()}”.</p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {catalogue.listings!.map((l) => (
+              {found.map((l) => (
                 <ListingRow key={l.id} listing={l} installed={installed.get(l.id) ?? ""} onInstalled={loadCatalogue} />
               ))}
             </ul>
