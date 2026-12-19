@@ -251,6 +251,42 @@ describe("marketplace", () => {
     expect(market().getByRole("button", { name: "Install" })).toBeEnabled();
   });
 
+  it("finds plugins by every word of the search, in name, author, description or id", async () => {
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([
+      { ...listing("aider"), description: "AI pair programming in the terminal", author: "Paul" },
+      { ...listing("lazygit"), description: "A terminal UI for git", author: "Jesse" },
+      { ...listing("todo-tree"), name: "Todo Tree", author: "Ada" },
+    ]);
+    render(<PluginsView />);
+    const box = await market().findByRole("searchbox", { name: "Search the marketplace" });
+    const names = () => market().queryAllByRole("listitem").map((r) => r.querySelector("span")!.textContent);
+    expect(names()).toEqual(["Aider", "Lazygit", "Todo Tree"]);
+    await userEvent.type(box, "TERMINAL");
+    expect(names()).toEqual(["Aider", "Lazygit"]);
+    await userEvent.type(box, " git");
+    expect(names()).toEqual(["Lazygit"]);
+    await userEvent.clear(box);
+    await userEvent.type(box, "ada");
+    expect(names()).toEqual(["Todo Tree"]);
+    await userEvent.clear(box);
+    await userEvent.type(box, "todo-tree");
+    expect(names()).toEqual(["Todo Tree"]);
+    await userEvent.clear(box);
+    await userEvent.type(box, "  emacs ");
+    expect(names()).toEqual([]);
+    expect(market().getByText("No plugins match “emacs”.")).toBeInTheDocument();
+    await userEvent.type(box, "{Escape}");
+    expect(box).toHaveValue("");
+    expect(names()).toEqual(["Aider", "Lazygit", "Todo Tree"]);
+  });
+
+  it("has no search while there is nothing to search", async () => {
+    vi.mocked(Plugins.Catalogue).mockResolvedValue([]);
+    render(<PluginsView />);
+    await market().findByText("The marketplace has no plugins yet.");
+    expect(market().queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
   it("refreshes", async () => {
     render(<PluginsView />);
     await market().findByText(/unavailable/);
