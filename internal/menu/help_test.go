@@ -18,29 +18,39 @@ func TestAddHelpFollowsWindow(t *testing.T) {
 	if got := root.ItemAt(1); got == nil || got.Label() != HelpLabel || got.GetSubmenu() != help {
 		t.Fatalf("Help is not the menu after Window: %v", labels(root))
 	}
-	if got, want := labels(help), []string{BugReportLabel, ListPluginLabel, IssuesLabel}; !slices.Equal(got, want) {
+	if got, want := labels(help), []string{BugReportLabel, FeatureRequestLabel, ListPluginLabel, IssuesLabel}; !slices.Equal(got, want) {
 		t.Errorf("Help menu = %v, want %v", got, want)
 	}
 }
 
-func TestBugReportURL(t *testing.T) {
-	for _, version := range []string{"1.2.3", "dev", "1.2.3 beta&x=y"} {
-		u, err := url.Parse(BugReportURL(version))
-		if err != nil {
-			t.Fatalf("BugReportURL(%q): %v", version, err)
-		}
-		if got := u.Scheme + "://" + u.Host + u.Path; got != NewIssueURL {
-			t.Errorf("BugReportURL(%q) opens %s, want %s", version, got, NewIssueURL)
-		}
-		q := u.Query()
-		if got := q.Get("template"); got != BugReportTemplate {
-			t.Errorf("BugReportURL(%q) template = %q, want %q", version, got, BugReportTemplate)
-		}
-		if got := q.Get("version"); got != version {
-			t.Errorf("BugReportURL(%q) version = %q", version, got)
-		}
-		if len(q) != 2 {
-			t.Errorf("BugReportURL(%q) has query %v, want only template and version", version, q)
+func TestIssueFormURLs(t *testing.T) {
+	forms := []struct {
+		name     string
+		url      func(version string) string
+		template string
+	}{
+		{"BugReportURL", BugReportURL, BugReportTemplate},
+		{"FeatureRequestURL", FeatureRequestURL, FeatureRequestTemplate},
+	}
+	for _, f := range forms {
+		for _, version := range []string{"1.2.3", "dev", "1.2.3 beta&x=y"} {
+			u, err := url.Parse(f.url(version))
+			if err != nil {
+				t.Fatalf("%s(%q): %v", f.name, version, err)
+			}
+			if got := u.Scheme + "://" + u.Host + u.Path; got != NewIssueURL {
+				t.Errorf("%s(%q) opens %s, want %s", f.name, version, got, NewIssueURL)
+			}
+			q := u.Query()
+			if got := q.Get("template"); got != f.template {
+				t.Errorf("%s(%q) template = %q, want %q", f.name, version, got, f.template)
+			}
+			if got := q.Get("version"); got != version {
+				t.Errorf("%s(%q) version = %q", f.name, version, got)
+			}
+			if len(q) != 2 {
+				t.Errorf("%s(%q) has query %v, want only template and version", f.name, version, q)
+			}
 		}
 	}
 }
@@ -48,7 +58,7 @@ func TestBugReportURL(t *testing.T) {
 // TestIssueFormsExist checks that the forms the Help menu opens are in the repository,
 // since GitHub shows a blank issue for a template it doesn't have.
 func TestIssueFormsExist(t *testing.T) {
-	for _, page := range []string{BugReportURL("1.2.3"), ListPluginURL} {
+	for _, page := range []string{BugReportURL("1.2.3"), FeatureRequestURL("1.2.3"), ListPluginURL} {
 		u, err := url.Parse(page)
 		if err != nil {
 			t.Fatalf("%s: %v", page, err)
