@@ -27,7 +27,8 @@ func jsonl(t *testing.T, lines ...any) string {
 	var b strings.Builder
 	for _, l := range lines {
 		if s, ok := l.(string); ok {
-			b.WriteString(s + "\n")
+			b.WriteString(s)
+			b.WriteString("\n")
 			continue
 		}
 		data, err := json.Marshal(l)
