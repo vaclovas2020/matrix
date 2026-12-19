@@ -295,6 +295,7 @@ const choice = await api.confirm("Delete it?", "This can't be undone.", [
   { id: "delete", label: "Delete", danger: true },
   { id: "cancel", label: "Cancel", primary: true },
 ]); // the id picked, or null
+// An optional fourth argument is shown below the message in a box of its own, e.g. a command.
 
 const { Icon, Button, IconButton, SectionHeader } = api.ui;
 ```

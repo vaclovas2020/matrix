@@ -89,8 +89,11 @@ export interface MatrixPluginAPI {
    */
   exec(command: string, args?: string[], opts?: ExecOptions): Promise<ExecResult>;
   toast(text: string, error?: boolean): void;
-  /** Asks with the given buttons; resolves to the id of the one picked, or null. */
-  confirm(title: string, message: string, buttons: DialogButton[]): Promise<string | null>;
+  /**
+   * Asks with the given buttons, and `detail` below the message in a box of its own, such as a
+   * command; resolves to the id of the one picked, or null.
+   */
+  confirm(title: string, message: string, buttons: DialogButton[], detail?: string): Promise<string | null>;
 }
 
 const workspaceOf = (s: ReturnType<typeof useApp.getState>): Workspace => {
