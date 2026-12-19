@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Matrix version
-      description: Help › Report an Issue… fills it in. Otherwise Matrix › About Matrix shows it.
+      description: Help › Bug report fills it in. Otherwise Matrix › About Matrix shows it.
       placeholder: 1.2.3
     validations:
       required: true
