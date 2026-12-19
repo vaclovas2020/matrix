@@ -89,11 +89,15 @@ func script(opts RunOptions) string {
 	var b strings.Builder
 	b.WriteString("echo " + marker + "; echo " + marker + " >&2; ")
 	if opts.Dir != "" {
-		b.WriteString("cd " + sshconn.ShellQuote(opts.Dir) + " && ")
+		b.WriteString("cd ")
+		b.WriteString(sshconn.ShellQuote(opts.Dir))
+		b.WriteString(" && ")
 	}
-	b.WriteString("exec " + sshconn.ShellQuote(opts.Command))
+	b.WriteString("exec ")
+	b.WriteString(sshconn.ShellQuote(opts.Command))
 	for _, a := range opts.Args {
-		b.WriteString(" " + sshconn.ShellQuote(a))
+		b.WriteString(" ")
+		b.WriteString(sshconn.ShellQuote(a))
 	}
 	return b.String()
 }

@@ -18,8 +18,8 @@ func (f *fake) ID() uint { return f.id }
 func (f *fake) DispatchWailsEvent(e *application.CustomEvent) { f.events = append(f.events, e) }
 
 func TestFromWithoutWindow(t *testing.T) {
-	//nolint:staticcheck // a nil context is what a direct Go call may pass
-	if From(nil) != nil {
+	var none context.Context // a nil context is what a direct Go call may pass
+	if From(none) != nil {
 		t.Error("nil context: want no window")
 	}
 	if From(context.Background()) != nil {
