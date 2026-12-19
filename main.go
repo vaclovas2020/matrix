@@ -394,6 +394,6 @@ func appMenu(app *application.App, menus *menu.Service, windows *window.Service,
 	windows.SetMenu(show)
 
 	root.AddRole(application.WindowMenu)
-	menu.AddHelp(root, app.Browser.OpenURL)
+	menu.AddHelp(root, version, app.Browser.OpenURL)
 	return root
 }

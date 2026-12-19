@@ -1,0 +1,24 @@
+name: Bug report
+description: Report something in Matrix that doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Say whether the folder was local or on an SSH host.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Matrix version
+      description: Help › Report an Issue… fills it in. Otherwise Matrix › About Matrix shows it.
+      placeholder: 1.2.3
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Paste or drag an image here, if it helps show the problem.
