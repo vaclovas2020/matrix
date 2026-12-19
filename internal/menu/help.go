@@ -9,32 +9,37 @@ import (
 
 // Labels and links of the Help menu.
 const (
-	HelpLabel        = "Help"
-	ReportIssueLabel = "Report an Issue…"
-	IssuesLabel      = "Issues"
+	HelpLabel       = "Help"
+	BugReportLabel  = "Bug report"
+	ListPluginLabel = "List a plugin on the marketplace"
+	IssuesLabel     = "Issues"
 	// NewIssueURL is the page for a new issue on GitHub, which asks to sign in first.
 	NewIssueURL = "https://github.com/vaclovas2020/matrix/issues/new"
 	// BugReportTemplate is the issue form in .github/ISSUE_TEMPLATE for bug reports.
 	BugReportTemplate = "bug-report.yml"
+	// ListPluginURL is the issue form in .github/ISSUE_TEMPLATE that asks for a plugin to
+	// be listed on the marketplace.
+	ListPluginURL = NewIssueURL + "?template=marketplace-listing.yml"
 	// IssuesURL lists the issues, and needs no sign-in.
 	IssuesURL = "https://github.com/vaclovas2020/matrix/issues"
 )
 
-// ReportIssueURL is the page for a new bug report on GitHub, with the form's version
+// BugReportURL is the page for a new bug report on GitHub, with the form's version
 // field filled in with version. GitHub fills a field of an issue form from the query
 // parameter named after the field's id.
-func ReportIssueURL(version string) string {
+func BugReportURL(version string) string {
 	q := url.Values{"template": {BugReportTemplate}, "version": {version}}
 	return NewIssueURL + "?" + q.Encode()
 }
 
-// AddHelp adds the Help menu to root. Report an Issue… opens ReportIssueURL for version
-// and Issues opens IssuesURL, both with openURL, which shows them in the browser the
-// system uses by default.
+// AddHelp adds the Help menu to root. Bug report opens BugReportURL for version, List a
+// plugin on the marketplace opens ListPluginURL and Issues opens IssuesURL, all with
+// openURL, which shows them in the browser the system uses by default.
 func AddHelp(root *application.Menu, version string, openURL func(url string) error) *application.Menu {
 	help := root.AddSubmenu(HelpLabel)
-	report := ReportIssueURL(version)
-	help.Add(ReportIssueLabel).OnClick(func(*application.Context) { openPage(openURL, report) })
+	report := BugReportURL(version)
+	help.Add(BugReportLabel).OnClick(func(*application.Context) { openPage(openURL, report) })
+	help.Add(ListPluginLabel).OnClick(func(*application.Context) { openPage(openURL, ListPluginURL) })
 	help.Add(IssuesLabel).OnClick(func(*application.Context) { openPage(openURL, IssuesURL) })
 	return help
 }
