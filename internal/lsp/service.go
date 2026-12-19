@@ -336,11 +336,15 @@ func startScript(opts StartOptions) string {
 	var b strings.Builder
 	b.WriteString(pathPrefix(opts.Paths))
 	if opts.Root != "" {
-		b.WriteString("cd " + sshconn.ShellQuote(opts.Root) + " && ")
+		b.WriteString("cd ")
+		b.WriteString(sshconn.ShellQuote(opts.Root))
+		b.WriteString(" && ")
 	}
-	b.WriteString("exec " + sshconn.ShellQuote(opts.Command))
+	b.WriteString("exec ")
+	b.WriteString(sshconn.ShellQuote(opts.Command))
 	for _, a := range opts.Args {
-		b.WriteString(" " + sshconn.ShellQuote(a))
+		b.WriteString(" ")
+		b.WriteString(sshconn.ShellQuote(a))
 	}
 	return b.String()
 }
