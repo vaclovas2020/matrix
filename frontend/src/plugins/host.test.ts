@@ -160,7 +160,7 @@ it("says which plugins were updated in the background", async () => {
 
 it("builds module URLs that stay in the plugin's folder", () => {
   expect(moduleURL({ id: "x", main: "dist/a b.mjs", version: "1.0.0+1" })).toBe("/_matrix/plugins/x/dist/a%20b.mjs?v=1.0.0%2B1");
-  expect(Object.keys(builtins)).toEqual(["claude-code", "go"]);
+  expect(Object.keys(builtins)).toEqual(["claude-code", "go", "typescript"]);
 });
 
 it("imports modules by URL", async () => {

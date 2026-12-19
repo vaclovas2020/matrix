@@ -1,6 +1,9 @@
 # Plan: language server support for plugins
 
-Status: implemented (the first version). Differences from the plan:
+Status: implemented (the first version). TypeScript and JavaScript followed as a built-in
+plugin running TypeScript 7's own server (`tsc --lsp`), or `typescript-language-server` for
+older versions, with Monaco's worker as the fallback. Differences
+from the plan:
 
 - Each client registers its Monaco providers once its server is ready, rather than once per
   language, so that completion and signature help get the trigger characters the server asks
@@ -170,6 +173,4 @@ bumping the version to 1.8.0 at PR time.
 
 - Rename, find references and quick fixes, with edits across files.
 - A Problems view listing all diagnostics.
-- TypeScript and JavaScript through `typescript-language-server` when it is installed, keeping
-  Monaco's worker as the fallback.
 - More built-in or marketplace language plugins, such as PHP (`intelephense` or `phpactor`).

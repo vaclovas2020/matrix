@@ -6,11 +6,12 @@ import { AppEvents, Plugins, errMsg, type Plugin } from "../api";
 import { createAPI, type Disposer, type PluginModule } from "./api";
 import claudeCode from "./claude-code";
 import go from "./go";
+import typescript from "./typescript";
 import { removeContributions } from "./registry";
 import { PLUGINS_KEY, openPage, toast } from "../store";
 
 /** The plugins that are part of the app, by id; Go lists them as built-in. */
-export const builtins: Record<string, PluginModule> = { "claude-code": claudeCode, go };
+export const builtins: Record<string, PluginModule> = { "claude-code": claudeCode, go, typescript };
 
 /** Where a window loads an installed plugin's module from (see plugins.AssetPath in Go). */
 export const moduleURL = (p: Pick<Plugin, "id" | "main" | "version">) =>

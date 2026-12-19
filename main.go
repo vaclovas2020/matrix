@@ -90,6 +90,11 @@ var builtinPlugins = []plugins.Manifest{{
 	Name:        "Go",
 	Description: "Checks Go code as you type, with completion, hover, go to definition, formatting and the outline, using gopls where the folder is.",
 	Author:      "Matrix",
+}, {
+	ID:          "typescript",
+	Name:        "TypeScript",
+	Description: "Checks TypeScript and JavaScript across the whole project as you type, with completion, hover, go to definition, formatting and the outline, using the language server built into TypeScript 7, or typescript-language-server for older versions, where the folder is. Without one, the editor's own checks of one file at a time apply.",
+	Author:      "Matrix",
 }}
 
 // windowOwner is a service that ends what a window started when the window closes.

@@ -8,6 +8,7 @@ import { content, openFileTab, remote, target } from "../test/fixtures";
 import { fakeServer, flush } from "../test/lsp";
 import * as terminals from "../terminals";
 import type { ServerSpec } from "./client";
+import { installWorkerFallback } from "./fallback";
 import { opener, registerServer, resetLanguageServers, retry, startLanguageServers, useLanguageServers } from "./servers";
 
 vi.mock("../monaco-setup", async () => ({ monaco: await import("monaco-editor/editor/editor.api") }));
@@ -90,6 +91,19 @@ describe("starting servers", () => {
     expect(() => registerServer("x", { ...spec, id: "a", name: 3 as never })).toThrow("needs a name");
     expect(() => registerServer("x", { ...spec, id: "a", languages: [] })).toThrow("languages it serves");
     expect(() => registerServer("x", { ...spec, id: "a", languages: [1] as never })).toThrow("languages it serves");
+    expect(() => registerServer("x", { ...spec, id: "a", languageIds: null as never })).toThrow("languageIds");
+    expect(() => registerServer("x", { ...spec, id: "a", languageIds: "x" as never })).toThrow("languageIds");
+    expect(() => registerServer("x", { ...spec, id: "a", languageIds: { ".x": 1 } as never })).toThrow("languageIds");
+  });
+
+  it("keeps its own copy of the server's language ids", async () => {
+    const server = fakeServer();
+    const languageIds: Record<string, string> = { ".go": "golang" };
+    register({ languageIds });
+    languageIds[".go"] = "changed";
+    open(main);
+    await vi.waitFor(() => expect(server.calls("textDocument/didOpen")).toHaveLength(1));
+    expect(server.calls("textDocument/didOpen")[0].params.textDocument.languageId).toBe("golang");
   });
 });
 
@@ -166,6 +180,46 @@ describe("diagnostics", () => {
     await vi.waitFor(() => expect(servers()[0]?.state).toBe("ready"));
     await server.notify("window/showMessage", { type: 1, message: "no go.mod" });
     expect(useApp.getState().toast).toMatchObject({ text: "gopls: no go.mod", error: true });
+  });
+});
+
+describe("Monaco's own worker", () => {
+  // Stands in for Monaco's TypeScript worker: a provider it registers, and its settings.
+  const registered: Record<string, unknown>[] = [];
+  const languages = { registerHoverProvider: (_s: unknown, p: Record<string, unknown>) => registered.push(p) };
+  const defaults = { typescript: { getDiagnosticsOptions: () => ({}), setDiagnosticsOptions: vi.fn<(o: object) => void>() } };
+  installWorkerFallback(languages as never, defaults);
+  monaco.languages.register({ id: "typescript", extensions: [".ts"] });
+  languages.registerHoverProvider("typescript", { provideHover: () => "worker" });
+  const hover = (m: monaco.editor.ITextModel) => (registered[0].provideHover as (m: monaco.editor.ITextModel) => unknown)(m);
+  const checks = defaults.typescript.setDiagnosticsOptions;
+
+  it("answers until the server is ready, and again once it stops", async () => {
+    const server = fakeServer();
+    register({ id: "tsls", languages: ["typescript"] });
+    open("/repo/a.ts", "let a = 1;\n");
+    const { model } = buffers.get("/repo/a.ts")!;
+    const preview = monaco.editor.createModel("", undefined, monaco.Uri.from({ scheme: "remote", path: "/lib/b.ts" }));
+    expect(hover(model)).toBe("worker");
+
+    await vi.waitFor(() => expect(server.calls("textDocument/didOpen")).toHaveLength(1));
+    expect(hover(model)).toBeNull();
+    // A file the server doesn't have open, such as a preview, is still the worker's.
+    expect(hover(preview)).toBe("worker");
+    expect(checks).toHaveBeenLastCalledWith({ noSemanticValidation: true, noSyntaxValidation: true, noSuggestionDiagnostics: true });
+
+    useApp.setState({ conn: null });
+    await vi.waitFor(() => expect(servers()).toEqual([]));
+    expect(hover(model)).toBe("worker");
+    expect(checks).toHaveBeenLastCalledWith({});
+  });
+
+  it("answers for features the server doesn't offer", async () => {
+    const server = fakeServer({ initialize: () => ({ capabilities: { textDocumentSync: 1 } }) });
+    register({ id: "tsls", languages: ["typescript"] });
+    open("/repo/a.ts", "let a = 1;\n");
+    await vi.waitFor(() => expect(server.calls("textDocument/didOpen")).toHaveLength(1));
+    expect(hover(buffers.get("/repo/a.ts")!.model)).toBe("worker");
   });
 });
 
