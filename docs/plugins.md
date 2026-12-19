@@ -150,7 +150,7 @@ api.languages.registerServer({
   install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
   docker: {                  // how to run it in Docker instead, which Matrix offers too
     image: "matrix-lsp/gopls",
-    dockerfile: "FROM golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
+    dockerfile: "FROM docker.io/library/golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
     command: "gopls",        // in the container; the server's own when left out
     args: [],                // likewise
     volumes: ["matrix-go-mod:/go/pkg/mod"], // mounted too, as docker run -v takes them
@@ -173,21 +173,30 @@ the server again and starts it. A plugin without `install` gets a message saying
 isn't installed. Either way, the status bar shows "gopls: not installed", which can be clicked
 to ask again.
 
-A server with `docker` can run in Docker on the workspace's machine too, and the same
-question offers that: **Install gopls** or **Run in Docker**. Running in Docker builds the
-image from `docker.dockerfile` in a terminal there (`docker build --pull -t <image> -`) unless
-it is built already, then starts the server in a container of it:
+A server with `docker` can run in a container on the workspace's machine too, of Docker or
+of Podman, and the same question offers that: **Install gopls** or **Run in Docker**. Running
+in Docker builds the image from `docker.dockerfile` in a terminal there (`docker build --pull
+-t <image> -`, or `podman build`) unless it is built already, then starts the server in a
+container of it:
 
 ```sh
-docker run --rm -i --init --name matrix-lsp-<id> -v <folder>:<folder> -w <folder> [-v <volume>]… [-e NAME=value]… <image> <command> <args>…
+docker run --rm -i --init --security-opt label=disable --name matrix-lsp-<id> -v <folder>:<folder> -w <folder> [-v <volume>]… [-e NAME=value]… <image> <command> <args>…
 ```
 
-The workspace is mounted at its own path, so files have the same addresses in the container
-as outside it. Folders outside the workspace aren't there. When Docker isn't installed or
-running, or the image isn't built, the server counts as not installed, and the question offers
-to build the image or install the server on the machine itself. The choice is kept per server
-and machine, for every window. A ready server that can run in Docker has an entry in the status
-bar, "gopls" or "gopls · Docker", and clicking it offers to run it the other way.
+Matrix runs the server with the first of `docker` and `podman` that is there, running, and
+has the image, and builds the image with the first that is running. Podman needs nothing more:
+it takes the same commands, and finds the image under the name it was built with. The
+workspace is mounted at its own path, so files have the same addresses in the container as
+outside it. Folders outside the workspace aren't there. `label=disable` turns SELinux's labels
+off for the container, which would otherwise keep it from reading the workspace on hosts such
+as Fedora; elsewhere it changes nothing. Give the base image's full name in the Dockerfile, as
+in `FROM docker.io/library/golang:latest`, or Podman may ask which registry it is on.
+
+When neither Docker nor Podman is installed or running, or the image isn't built, the server
+counts as not installed, and the question offers to build the image or install the server on
+the machine itself. The choice is kept per server and machine, for every window. A ready server
+that can run in Docker has an entry in the status bar, "gopls" or "gopls · Docker", and
+clicking it offers to run it the other way.
 
 The status bar counts the errors and warnings in the open files. Its tooltip lists the servers
 and their state. Servers can send their diagnostics, or wait to be asked for them

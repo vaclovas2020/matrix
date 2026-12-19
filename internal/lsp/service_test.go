@@ -456,11 +456,11 @@ func TestRemoteWhichTimesOut(t *testing.T) {
 	}
 }
 
-// fakeDocker puts a docker command in a folder of HOME, which a test passes in Paths. It
-// has the images listed in the folder's "images" file, runs a container by running its
-// command in the folder -w names with the variables -e sets, and logs what it removes in
-// "log". It returns the folder.
-func fakeDocker(t *testing.T, images ...string) string {
+// fakeEngine puts a container engine, docker or podman, in a folder of HOME, which a test
+// passes in Paths. It has the images listed in the folder's "<name>.images" file, runs a
+// container by running its command in the folder -w names with the variables -e sets, and
+// logs what it removes in "log". It returns the folder.
+func fakeEngine(t *testing.T, name string, images ...string) string {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("HOME"), "dockerbin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -468,15 +468,16 @@ func fakeDocker(t *testing.T, images ...string) string {
 	}
 	script := `#!/bin/sh
 dir=$(dirname "$0")
+name=$(basename "$0")
 case "$1" in
-image) grep -qxF "$3" "$dir/images" ;;
-rm) echo "$*" >> "$dir/log" ;;
+image) grep -qxF "$3" "$dir/$name.images" ;;
+rm) echo "$name $*" >> "$dir/log" ;;
 run)
 	shift
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--rm|-i|--init) shift ;;
-		--name|-v) shift 2 ;;
+		--name|-v|--security-opt) shift 2 ;;
 		-w) cd "$2" || exit 1; shift 2 ;;
 		-e) export "$2"; shift 2 ;;
 		*) break ;;
@@ -488,14 +489,20 @@ run)
 *) exit 2 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	list := strings.Join(images, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "images"), []byte(list), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name+".images"), []byte(list), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// fakeDocker is fakeEngine for docker.
+func fakeDocker(t *testing.T, images ...string) string {
+	t.Helper()
+	return fakeEngine(t, "docker", images...)
 }
 
 // inDocker makes a test's server start in the fake docker.
@@ -505,12 +512,12 @@ func inDocker(opts StartOptions, image string) StartOptions {
 	return opts
 }
 
-// removed waits for the fake docker to log removing a container.
-func removed(t *testing.T, dir string) string {
+// removed waits for the fake engines to log removing a container, n times.
+func removed(t *testing.T, dir string, n int) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(filepath.Join(dir, "log")); err == nil && len(b) > 0 {
+		if b, err := os.ReadFile(filepath.Join(dir, "log")); err == nil && strings.Count(string(b), "\n") >= n {
 			return strings.TrimSpace(string(b))
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -576,7 +583,50 @@ func TestKilledDockerServerIsRemoved(t *testing.T) {
 	if ev := r.exit(t); ev.Code == 0 {
 		t.Fatalf("exit %+v, want killed", ev)
 	}
-	if got := removed(t, dir); got != "rm -f matrix-lsp-abc" {
+	if got := removed(t, dir, 1); got != "docker rm -f matrix-lsp-abc" {
+		t.Fatalf("removed %q", got)
+	}
+}
+
+func TestPodmanServer(t *testing.T) {
+	localShell(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	fakeEngine(t, "podman", "matrix-lsp/fake")
+	s, r := newService(t, sshconn.NewRegistry())
+	if ok, err := s.HasImage(context.Background(), "local", "matrix-lsp/fake", []string{"$HOME/dockerbin"}); err != nil || !ok {
+		t.Fatalf("HasImage = %v, %v", ok, err)
+	}
+	opts := inDocker(fake(t, "p", "local", "cwd"), "matrix-lsp/fake")
+	if err := s.Start(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	checkFolderAndPath(t, r.message(t).Message, opts.Root, os.Getenv("HOME")+"/dockerbin:")
+}
+
+func TestEngineWithTheImageRunsIt(t *testing.T) {
+	localShell(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	// Docker is there but hasn't the image, which Podman has.
+	fakeEngine(t, "docker", "something-else")
+	dir := fakeEngine(t, "podman", "matrix-lsp/fake")
+	s, r := newService(t, nil)
+	s.grace = 50 * time.Millisecond
+	if err := s.Start(context.Background(), inDocker(fake(t, "p", "local", "stubborn"), "matrix-lsp/fake")); err != nil {
+		t.Fatal(err)
+	}
+	// It runs and answers: Docker, without the image, would have ended it with 127.
+	if err := s.Send("p", `"ping"`); err != nil {
+		t.Fatal(err)
+	}
+	if ev := r.message(t); ev.Message != `"ping"` {
+		t.Fatalf("got %+v", ev)
+	}
+	s.Stop("p")
+	if ev := r.exit(t); ev.Code == 0 {
+		t.Fatalf("exit %+v, want killed", ev)
+	}
+	// Every engine is asked to remove it.
+	if got := removed(t, dir, 2); got != "docker rm -f matrix-lsp-p\npodman rm -f matrix-lsp-p" {
 		t.Fatalf("removed %q", got)
 	}
 }
@@ -636,7 +686,7 @@ func TestRemoteDockerServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Stop("k")
-	if got := removed(t, dir); got != "rm -f matrix-lsp-k" {
+	if got := removed(t, dir, 1); got != "docker rm -f matrix-lsp-k" {
 		t.Fatalf("removed %q", got)
 	}
 }
@@ -647,13 +697,13 @@ func TestDockerScript(t *testing.T) {
 		Docker: &DockerOptions{Image: "matrix-lsp/gopls", Volumes: []string{"mod:/go/pkg/mod", " "}, Env: map[string]string{"B": "2", "A": "it's"}},
 	}
 	want := `PATH="/usr/local/bin":"$PATH"; export PATH; ` +
-		`command -v docker >/dev/null 2>&1 || exit 127; docker image inspect 'matrix-lsp/gopls' >/dev/null 2>&1 || exit 127; ` +
-		`exec docker run --rm -i --init --name 'matrix-lsp-x1' -v '/my dir:/my dir' -w '/my dir' -v 'mod:/go/pkg/mod' -e 'A=it'\''s' -e 'B=2' 'matrix-lsp/gopls' 'gopls' 'serve'`
+		`engine=; for e in docker podman; do if command -v "$e" >/dev/null 2>&1 && "$e" image inspect 'matrix-lsp/gopls' >/dev/null 2>&1; then engine=$e; break; fi; done; [ -n "$engine" ] || exit 127; ` +
+		`exec "$engine" run --rm -i --init --security-opt label=disable --name 'matrix-lsp-x1' -v '/my dir:/my dir' -w '/my dir' -v 'mod:/go/pkg/mod' -e 'A=it'\''s' -e 'B=2' 'matrix-lsp/gopls' 'gopls' 'serve'`
 	if got := dockerScript(opts); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 	opts = StartOptions{ID: "y", Command: "x", Docker: &DockerOptions{Image: "img"}}
-	if got := dockerScript(opts); !strings.HasSuffix(got, "exec docker run --rm -i --init --name 'matrix-lsp-y' 'img' 'x'") {
+	if got := dockerScript(opts); !strings.HasSuffix(got, `exec "$engine" run --rm -i --init --security-opt label=disable --name 'matrix-lsp-y' 'img' 'x'`) {
 		t.Fatalf("got %s", got)
 	}
 	if got := containerName("ab/c d_e.f-1:é"); got != "matrix-lsp-abcd_e.f-1" {

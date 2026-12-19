@@ -15,8 +15,8 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * HasImage reports whether Docker is on the machine of connID, running, and has image, so a
- * server can start in it.
+ * HasImage reports whether Docker or Podman is on the machine of connID, running, and has
+ * image, so a server can start in it.
  */
 export function HasImage(connID: string, image: string, paths: string[] | null): $CancellablePromise<boolean> {
     return $Call.ByID(1405633475, connID, image, paths);

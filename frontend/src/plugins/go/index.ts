@@ -13,11 +13,12 @@ export const GOPLS = {
   // Where `go install` puts it, which a login shell's PATH often lacks.
   paths: ["$HOME/go/bin"],
   install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
-  // Or in Docker, in an image of Go with gopls. The volumes keep the modules gopls downloads
+  // Or in Docker or Podman, in an image of Go with gopls; the base image's full name spares
+  // Podman asking which registry it is on. The volumes keep the modules gopls downloads
   // and Go's build cache between containers.
   docker: {
     image: "matrix-lsp/gopls",
-    dockerfile: "FROM golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
+    dockerfile: "FROM docker.io/library/golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
     command: "gopls",
     args: [],
     volumes: ["matrix-go-mod:/go/pkg/mod", "matrix-go-cache:/root/.cache"],
