@@ -5,6 +5,7 @@ import { monaco } from "../monaco-setup";
 import { fakeServer, flush, fullCapabilities } from "../test/lsp";
 import { emit } from "../test/wails-runtime";
 import { LanguageClient, MAX_RESTARTS, PULL_DELAY, languageId, type ClientEvents, type ServerSpec } from "./client";
+import { DOCKER_PATHS, setRuntime } from "./runtime";
 
 vi.mock("../monaco-setup", async () => ({ monaco: await import("monaco-editor/editor/editor.api") }));
 
@@ -72,6 +73,42 @@ describe("starting", () => {
     expect(events.state).toHaveBeenCalledTimes(2); // starting, ready
     await client.start(); // already running
     expect(server.started).toHaveLength(1);
+  });
+
+  it("starts in Docker when Docker was picked for the server on its machine", async () => {
+    const docker = { image: "matrix-lsp/gopls", dockerfile: "FROM golang", volumes: ["mod:/go/pkg/mod"], env: { A: "1" } };
+    setRuntime("gopls", "me@box", "docker");
+    const { server, client } = await ready({ docker });
+    expect(client.runtime).toBe("docker");
+    expect(server.started[0]).toEqual({
+      id: server.last(),
+      connId: "c1",
+      root: "/home/me/proj",
+      command: "gopls",
+      args: ["serve"],
+      paths: DOCKER_PATHS,
+      docker: { image: "matrix-lsp/gopls", volumes: ["mod:/go/pkg/mod"], env: { A: "1" } },
+    });
+    await client.stop();
+
+    // The container's own command, and nothing more.
+    const other = await ready({ args: undefined, docker: { image: "img", dockerfile: "FROM x", command: "srv", args: ["--stdio"] } });
+    expect(other.server.started[0]).toMatchObject({ command: "srv", args: ["--stdio"], docker: { image: "img", volumes: [], env: {} } });
+    await other.client.stop();
+    const bare = await ready({ args: undefined, docker: { image: "img", dockerfile: "FROM x" } });
+    expect(bare.server.started[0]).toMatchObject({ command: "gopls", args: [] });
+  });
+
+  it("starts on the machine when Docker wasn't picked, or the server can't run in it", async () => {
+    const docker = { image: "matrix-lsp/gopls", dockerfile: "FROM golang" };
+    const { server, client } = await ready({ docker });
+    expect(client.runtime).toBe("local");
+    expect(server.started[0]).not.toHaveProperty("docker");
+    await client.stop();
+    setRuntime("gopls", "me@box", "docker");
+    const plain = await ready();
+    expect(plain.client.runtime).toBe("local");
+    expect(plain.server.started[0]).not.toHaveProperty("docker");
   });
 
   it("starts with what is left out, and without settings", async () => {

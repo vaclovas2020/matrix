@@ -8,7 +8,7 @@ import { retry, useLanguageServers, type ServerStatus } from "./servers";
 
 vi.mock("./servers", async (real) => ({ ...(await real<typeof import("./servers")>()), retry: vi.fn<(key: string) => void>() }));
 
-const server = (over: Partial<ServerStatus> = {}): ServerStatus => ({ key: "k", name: "gopls", state: "ready", where: "me@box", error: "", ...over });
+const server = (over: Partial<ServerStatus> = {}): ServerStatus => ({ key: "k", name: "gopls", state: "ready", where: "me@box", error: "", runtime: "local", docker: false, ...over });
 
 beforeEach(() => {
   useApp.setState({ ...useApp.getInitialState(), files: [openFileTab("/repo/a.go"), openFileTab("/repo/b.go")] });
@@ -49,7 +49,27 @@ it("offers to install a missing server, or to start a failed one again", async (
   expect(retry).toHaveBeenCalledWith("f");
 });
 
+it("offers to switch where a ready server runs, when it can run in Docker", async () => {
+  useLanguageServers.setState({ servers: [server({ docker: true }), server({ key: "d", name: "ts", docker: true, runtime: "docker" })] });
+  render(<LanguageStatus />);
+  const local = screen.getByText("gopls");
+  expect(local).toHaveAttribute("title", "gopls on me@box: ready. Click to run it in Docker.");
+  await userEvent.click(local);
+  expect(retry).toHaveBeenCalledWith("k");
+  const docker = screen.getByText("ts · Docker");
+  expect(docker).toHaveAttribute("title", "ts in Docker on me@box: ready. Click to run it on me@box itself.");
+  await userEvent.click(docker);
+  expect(retry).toHaveBeenCalledWith("d");
+});
+
+it("offers to set up a server that can't start in Docker", () => {
+  useLanguageServers.setState({ servers: [server({ state: "missing", runtime: "docker", docker: true })] });
+  render(<LanguageStatus />);
+  expect(screen.getByText("gopls: not installed")).toHaveAttribute("title", "gopls can't start in Docker on me@box. Click to set it up.");
+});
+
 it("describes each state", () => {
   expect(describeServer(server({ state: "stopped" }))).toBe("gopls on me@box: stopped");
   expect(describeServer(server({ state: "failed" }))).toBe("gopls on me@box: failed");
+  expect(describeServer(server({ runtime: "docker" }))).toBe("gopls in Docker on me@box: ready");
 });

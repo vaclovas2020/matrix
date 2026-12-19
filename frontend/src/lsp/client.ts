@@ -7,6 +7,7 @@ import { AppEvents, LSP, errMsg, uid, type LspExitEvent } from "../api";
 import type { monaco } from "../monaco-setup";
 import { fileUri, toRange } from "./convert";
 import { Connection, ErrorCodes, ResponseError, type CancellationToken } from "./jsonrpc";
+import { DOCKER_PATHS, runtimeOf, type DockerSpec, type Runtime } from "./runtime";
 
 /** A language server, as a plugin registers it (see docs/plugins.md). */
 export interface ServerSpec {
@@ -29,6 +30,8 @@ export interface ServerSpec {
   settings?: Record<string, unknown>;
   /** How to install it, offered when it isn't found. */
   install?: { command: string; label?: string };
+  /** How to run it in Docker, which Matrix offers too when it isn't found. */
+  docker?: DockerSpec;
 }
 
 /** Where a server runs: the workspace's connection and folder, and a label for messages. */
@@ -147,6 +150,8 @@ export class LanguageClient {
   capabilities: lsp.ServerCapabilities | null = null;
   /** How often it was started again after a crash. */
   restarts = 0;
+  /** Where it runs, as chosen for its server and machine when it last started. */
+  runtime: Runtime = "local";
 
   private conn: Connection | null = null;
   /** The id of the server process running now. */
@@ -188,10 +193,24 @@ export class LanguageClient {
     this.proc = id;
     routes.set(id, this);
     this.handle(conn);
-    const { connId, root } = this.place;
+    const { connId, root, where } = this.place;
     this.handshakeError = "";
+    this.runtime = this.spec.docker ? runtimeOf(this.spec.id, where) : "local";
+    const docker = this.runtime === "docker" ? this.spec.docker : undefined;
     try {
-      await LSP.Start({ id, connId, root, command: this.spec.command, args: this.spec.args ?? [], paths: this.spec.paths ?? [] });
+      await LSP.Start(
+        docker
+          ? {
+              id,
+              connId,
+              root,
+              command: docker.command ?? this.spec.command,
+              args: docker.args ?? this.spec.args ?? [],
+              paths: DOCKER_PATHS,
+              docker: { image: docker.image, volumes: docker.volumes ?? [], env: docker.env ?? {} },
+            }
+          : { id, connId, root, command: this.spec.command, args: this.spec.args ?? [], paths: this.spec.paths ?? [] },
+      );
     } catch (e) {
       // It never ran, so no exit will say why.
       if (this.proc !== id) return;

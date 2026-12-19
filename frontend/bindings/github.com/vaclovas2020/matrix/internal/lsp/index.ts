@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    DockerOptions,
     ExitEvent,
     MessageEvent,
     StartOptions

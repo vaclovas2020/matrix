@@ -455,3 +455,208 @@ func TestRemoteWhichTimesOut(t *testing.T) {
 		t.Fatalf("got %v, want a timeout", err)
 	}
 }
+
+// fakeDocker puts a docker command in a folder of HOME, which a test passes in Paths. It
+// has the images listed in the folder's "images" file, runs a container by running its
+// command in the folder -w names with the variables -e sets, and logs what it removes in
+// "log". It returns the folder.
+func fakeDocker(t *testing.T, images ...string) string {
+	t.Helper()
+	dir := filepath.Join(os.Getenv("HOME"), "dockerbin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+dir=$(dirname "$0")
+case "$1" in
+image) grep -qxF "$3" "$dir/images" ;;
+rm) echo "$*" >> "$dir/log" ;;
+run)
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--rm|-i|--init) shift ;;
+		--name|-v) shift 2 ;;
+		-w) cd "$2" || exit 1; shift 2 ;;
+		-e) export "$2"; shift 2 ;;
+		*) break ;;
+		esac
+	done
+	shift
+	exec "$@"
+	;;
+*) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list := strings.Join(images, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "images"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// inDocker makes a test's server start in the fake docker.
+func inDocker(opts StartOptions, image string) StartOptions {
+	opts.Paths = []string{"$HOME/dockerbin"}
+	opts.Docker = &DockerOptions{Image: image, Volumes: []string{"cache:/cache"}, Env: map[string]string{"MATRIX_TEST": "1"}}
+	return opts
+}
+
+// removed waits for the fake docker to log removing a container.
+func removed(t *testing.T, dir string) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(filepath.Join(dir, "log")); err == nil && len(b) > 0 {
+			return strings.TrimSpace(string(b))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the container was not removed")
+	return ""
+}
+
+func TestDockerServerEchoesInItsFolder(t *testing.T) {
+	localShell(t)
+	fakeDocker(t, "matrix-lsp/fake")
+	s, r := newService(t, nil)
+	opts := inDocker(fake(t, "d", "local", "cwd"), "matrix-lsp/fake")
+	if err := s.Start(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	checkFolderAndPath(t, r.message(t).Message, opts.Root, os.Getenv("HOME")+"/dockerbin:")
+	if err := s.Send("d", `{"in":"docker"}`); err != nil {
+		t.Fatal(err)
+	}
+	if ev := r.message(t); ev.Message != `{"in":"docker"}` {
+		t.Fatalf("got %+v", ev)
+	}
+	s.Stop("d")
+	if ev := r.exit(t); ev.Code != 0 || ev.Error != "" {
+		t.Fatalf("exit %+v, want a clean one", ev)
+	}
+}
+
+func TestDockerWithoutImageIsMissing(t *testing.T) {
+	localShell(t)
+	fakeDocker(t, "something-else")
+	s, r := newService(t, nil)
+	if err := s.Start(context.Background(), inDocker(fake(t, "d", "local", "echo"), "matrix-lsp/fake")); err != nil {
+		t.Fatal(err)
+	}
+	if ev := r.exit(t); ev.Code != 127 {
+		t.Fatalf("exit %+v, want 127", ev)
+	}
+}
+
+func TestDockerNotInstalledIsMissing(t *testing.T) {
+	localShell(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	s, r := newService(t, nil)
+	if err := s.Start(context.Background(), inDocker(fake(t, "d", "local", "echo"), "matrix-lsp/fake")); err != nil {
+		t.Fatal(err)
+	}
+	if ev := r.exit(t); ev.Code != 127 {
+		t.Fatalf("exit %+v, want 127", ev)
+	}
+}
+
+func TestKilledDockerServerIsRemoved(t *testing.T) {
+	localShell(t)
+	dir := fakeDocker(t, "matrix-lsp/fake")
+	s, r := newService(t, nil)
+	s.grace = 50 * time.Millisecond
+	if err := s.Start(context.Background(), inDocker(fake(t, "a/b c", "local", "stubborn"), "matrix-lsp/fake")); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop("a/b c")
+	if ev := r.exit(t); ev.Code == 0 {
+		t.Fatalf("exit %+v, want killed", ev)
+	}
+	if got := removed(t, dir); got != "rm -f matrix-lsp-abc" {
+		t.Fatalf("removed %q", got)
+	}
+}
+
+func TestDockerStartErrors(t *testing.T) {
+	s, _ := newService(t, nil)
+	for _, image := range []string{"", "  ", "--privileged"} {
+		opts := StartOptions{ID: "a", ConnID: "local", Command: "x", Docker: &DockerOptions{Image: image}}
+		if err := s.start(nil, opts); err == nil {
+			t.Fatalf("started in Docker with image %q", image)
+		}
+	}
+}
+
+func TestHasImageLocal(t *testing.T) {
+	localShell(t)
+	fakeDocker(t, "matrix-lsp/fake")
+	s, _ := newService(t, sshconn.NewRegistry())
+	ctx := context.Background()
+	paths := []string{"$HOME/dockerbin"}
+	if ok, err := s.HasImage(ctx, "local", "matrix-lsp/fake", paths); err != nil || !ok {
+		t.Fatalf("HasImage = %v, %v", ok, err)
+	}
+	if ok, err := s.HasImage(ctx, "local", "matrix-lsp/other", paths); err != nil || ok {
+		t.Fatalf("found a missing image: %v, %v", ok, err)
+	}
+	if ok, err := s.HasImage(ctx, "local", "matrix-lsp/fake", nil); err != nil || ok {
+		t.Fatalf("found an image without docker: %v, %v", ok, err)
+	}
+	if _, err := s.HasImage(ctx, "local", " ", paths); err == nil {
+		t.Fatal("looked for no image")
+	}
+	if _, err := s.HasImage(ctx, "gone", "matrix-lsp/fake", paths); err == nil {
+		t.Fatal("looked on a connection that isn't there")
+	}
+	t.Setenv("SHELL", "/nonexistent/sh")
+	if _, err := s.HasImage(ctx, "local", "matrix-lsp/fake", paths); err == nil {
+		t.Fatal("looked without a shell")
+	}
+}
+
+func TestRemoteDockerServer(t *testing.T) {
+	reg, id := connect(t)
+	dir := fakeDocker(t, "matrix-lsp/fake")
+	s, r := newService(t, reg)
+	s.grace = 50 * time.Millisecond
+	ctx := context.Background()
+	if ok, err := s.HasImage(ctx, id, "matrix-lsp/fake", []string{"$HOME/dockerbin"}); err != nil || !ok {
+		t.Fatalf("HasImage = %v, %v", ok, err)
+	}
+	opts := inDocker(fake(t, "r", id, "cwd"), "matrix-lsp/fake")
+	if err := s.Start(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	checkFolderAndPath(t, r.message(t).Message, opts.Root, os.Getenv("HOME")+"/dockerbin:")
+	if err := s.Start(ctx, inDocker(fake(t, "k", id, "stubborn"), "matrix-lsp/fake")); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop("k")
+	if got := removed(t, dir); got != "rm -f matrix-lsp-k" {
+		t.Fatalf("removed %q", got)
+	}
+}
+
+func TestDockerScript(t *testing.T) {
+	opts := StartOptions{
+		ID: "x1", Root: "/my dir", Command: "gopls", Args: []string{"serve"}, Paths: []string{"/usr/local/bin"},
+		Docker: &DockerOptions{Image: "matrix-lsp/gopls", Volumes: []string{"mod:/go/pkg/mod", " "}, Env: map[string]string{"B": "2", "A": "it's"}},
+	}
+	want := `PATH="/usr/local/bin":"$PATH"; export PATH; ` +
+		`command -v docker >/dev/null 2>&1 || exit 127; docker image inspect 'matrix-lsp/gopls' >/dev/null 2>&1 || exit 127; ` +
+		`exec docker run --rm -i --init --name 'matrix-lsp-x1' -v '/my dir:/my dir' -w '/my dir' -v 'mod:/go/pkg/mod' -e 'A=it'\''s' -e 'B=2' 'matrix-lsp/gopls' 'gopls' 'serve'`
+	if got := dockerScript(opts); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	opts = StartOptions{ID: "y", Command: "x", Docker: &DockerOptions{Image: "img"}}
+	if got := dockerScript(opts); !strings.HasSuffix(got, "exec docker run --rm -i --init --name 'matrix-lsp-y' 'img' 'x'") {
+		t.Fatalf("got %s", got)
+	}
+	if got := containerName("ab/c d_e.f-1:é"); got != "matrix-lsp-abcd_e.f-1" {
+		t.Fatalf("got %s", got)
+	}
+}
