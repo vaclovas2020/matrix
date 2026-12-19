@@ -4,6 +4,14 @@
 // for writing a plugin for another language.
 import type { PluginModule } from "../api";
 
+export const GOPLS_DOCKERFILE = [
+  "FROM docker.io/library/golang:alpine AS build",
+  "RUN CGO_ENABLED=0 go install golang.org/x/tools/gopls@latest",
+  "FROM docker.io/library/golang:alpine",
+  "COPY --from=build /go/bin/gopls /go/bin/gopls",
+  "",
+].join("\n");
+
 export const GOPLS = {
   id: "gopls",
   name: "gopls",
@@ -14,11 +22,13 @@ export const GOPLS = {
   paths: ["$HOME/go/bin"],
   install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
   // Or in Docker or Podman, in an image of Go with gopls; the base image's full name spares
-  // Podman asking which registry it is on. The volumes keep the modules gopls downloads
-  // and Go's build cache between containers.
+  // Podman asking which registry it is on. gopls runs the go command, so the image keeps
+  // Go, but Alpine's, and gopls is built in a stage of its own, so neither Debian's
+  // compilers nor the modules and build cache of building it stay in the image. The
+  // volumes keep the modules gopls downloads and Go's build cache between containers.
   docker: {
     image: "matrix-lsp/gopls",
-    dockerfile: "FROM docker.io/library/golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
+    dockerfile: GOPLS_DOCKERFILE,
     command: "gopls",
     args: [],
     volumes: ["matrix-go-mod:/go/pkg/mod", "matrix-go-cache:/root/.cache"],

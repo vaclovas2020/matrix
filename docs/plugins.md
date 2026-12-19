@@ -150,7 +150,7 @@ api.languages.registerServer({
   install: { command: "go install golang.org/x/tools/gopls@latest", label: "Install gopls" },
   docker: {                  // how to run it in Docker instead, which Matrix offers too
     image: "matrix-lsp/gopls",
-    dockerfile: "FROM docker.io/library/golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n",
+    dockerfile: "FROM docker.io/library/golang:alpine\nRUN go install golang.org/x/tools/gopls@latest\n",
     command: "gopls",        // in the container; the server's own when left out
     args: [],                // likewise
     volumes: ["matrix-go-mod:/go/pkg/mod"], // mounted too, as docker run -v takes them
@@ -190,7 +190,12 @@ workspace is mounted at its own path, so files have the same addresses in the co
 outside it. Folders outside the workspace aren't there. `label=disable` turns SELinux's labels
 off for the container, which would otherwise keep it from reading the workspace on hosts such
 as Fedora; elsewhere it changes nothing. Give the base image's full name in the Dockerfile, as
-in `FROM docker.io/library/golang:latest`, or Podman may ask which registry it is on.
+in `FROM docker.io/library/golang:alpine`, or Podman may ask which registry it is on.
+
+Keep the image small, as it is built on every machine that runs the server: start from a slim
+or Alpine base, and build the server in a stage of its own, copying only it into the image, so
+the compilers and caches of building it stay behind. The Go plugin's image does both, and keeps
+Go itself, which gopls runs, but not Debian's compilers, as one built on `golang:latest` would.
 
 When neither Docker nor Podman is installed or running, or the image isn't built, the server
 counts as not installed, and the question offers to build the image or install the server on
