@@ -46,7 +46,7 @@ func newHarness(t *testing.T, n int) (*harness, []*win) {
 	})
 	var wins []*win
 	for i := range n {
-		w := &win{fake: fake{id: uint(i + 1)}, svc: h.svc}
+		w := &win{id: uint(i + 1), svc: h.svc}
 		h.svc.Add(w)
 		wins = append(wins, w)
 	}

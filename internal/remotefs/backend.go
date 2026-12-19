@@ -95,7 +95,7 @@ func copyXattrs(from, to string) {
 	if n, err = unix.Listxattr(from, names); err != nil {
 		return
 	}
-	for _, name := range strings.Split(strings.TrimSuffix(string(names[:n]), "\x00"), "\x00") {
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(names[:n]), "\x00"), "\x00") {
 		size, err := unix.Getxattr(from, name, nil)
 		if err != nil {
 			continue

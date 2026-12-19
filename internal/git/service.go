@@ -786,7 +786,7 @@ func (r repo) deleteTag(name string) (DeletedTag, error) {
 		return DeletedTag{}, err
 	}
 	remotes := []string{}
-	for _, remote := range strings.Fields(out) {
+	for remote := range strings.FieldsSeq(out) {
 		// Remotes that can't be asked, e.g. offline, are left out.
 		if _, err := r.query("ls-remote", "--exit-code", "--tags", remote, "refs/tags/"+name); err == nil {
 			remotes = append(remotes, remote)

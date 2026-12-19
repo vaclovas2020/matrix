@@ -367,7 +367,7 @@ loop:
 
 // dialJump connects to a ProxyJump host using agent/key auth only.
 func (s *Service) dialJump(spec string, owner window.Target) (*ssh.Client, error) {
-	first := strings.Split(spec, ",")[0] // single hop supported
+	first, _, _ := strings.Cut(spec, ",") // single hop supported
 	u := ""
 	if at := strings.LastIndex(first, "@"); at > 0 {
 		u, first = first[:at], first[at+1:]
@@ -422,8 +422,7 @@ func buildAuth(r resolved, req ConnectRequest) authSetup {
 			continue
 		}
 		signer, err := ssh.ParsePrivateKey(data)
-		var missing *ssh.PassphraseMissingError
-		if errors.As(err, &missing) {
+		if _, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
 			var key any
 			signer, key, err = unlockKey(data, req.Passphrase)
 			if err != nil {
