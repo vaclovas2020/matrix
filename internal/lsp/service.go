@@ -271,8 +271,8 @@ func (s *Service) Which(ctx context.Context, connID, command string, paths []str
 	return strings.TrimSpace(out), nil
 }
 
-// HasImage reports whether Docker is on the machine of connID, running, and has image, so a
-// server can start in it.
+// HasImage reports whether Docker or Podman is on the machine of connID, running, and has
+// image, so a server can start in it.
 func (s *Service) HasImage(ctx context.Context, connID, image string, paths []string) (bool, error) {
 	if strings.TrimSpace(image) == "" {
 		return false, errors.New("no image to look for")
@@ -283,7 +283,7 @@ func (s *Service) HasImage(ctx context.Context, connID, image string, paths []st
 	if err != nil {
 		return false, err
 	}
-	res, err := shell.Run(ctx, c, pathPrefix(paths)+dockerCheck(image)+"exit 0", "")
+	res, err := shell.Run(ctx, c, pathPrefix(paths)+engineCheck(image)+"exit 0", "")
 	if err != nil {
 		return false, err
 	}
@@ -298,14 +298,14 @@ func (s *Service) conn(connID string) (*sshconn.Conn, error) {
 	return s.reg.Get(connID)
 }
 
-// alsoRemove makes kill also remove the server's container: killing the docker command
-// that runs it may leave it running.
+// alsoRemove makes kill also remove the server's container: killing the docker or podman
+// command that runs it may leave it running.
 func alsoRemove(kill func(), c *sshconn.Conn, name string, paths []string) func() {
 	return func() {
 		kill()
 		ctx, cancel := context.WithTimeout(context.Background(), removeTimeout)
 		defer cancel()
-		_, _ = shell.Run(ctx, c, pathPrefix(paths)+"docker rm -f "+sshconn.ShellQuote(name)+" >/dev/null 2>&1", "")
+		_, _ = shell.Run(ctx, c, pathPrefix(paths)+removeScript(name), "")
 	}
 }
 
@@ -427,20 +427,32 @@ func containerName(id string) string {
 	}, id)
 }
 
-// dockerCheck is the shell code that exits with 127, as for a missing command, when Docker
-// isn't there or running, or hasn't the image.
-func dockerCheck(image string) string {
-	return "command -v docker >/dev/null 2>&1 || exit 127; docker image inspect " + sshconn.ShellQuote(image) + " >/dev/null 2>&1 || exit 127; "
+// engines are the commands that run containers, in the order they are tried. Podman takes
+// the same arguments as Docker.
+var engines = []string{"docker", "podman"}
+
+// engineCheck is the shell code that sets $engine to the first of the engines that is there,
+// running, and has the image, or exits with 127, as for a missing command, when none is.
+func engineCheck(image string) string {
+	return "engine=; for e in " + strings.Join(engines, " ") + `; do if command -v "$e" >/dev/null 2>&1 && "$e" image inspect ` +
+		sshconn.ShellQuote(image) + ` >/dev/null 2>&1; then engine=$e; break; fi; done; [ -n "$engine" ] || exit 127; `
 }
 
-// dockerScript is the shell code that starts the server in a container, with the workspace
-// mounted at its own path and the container's folder set to it.
+// removeScript is the shell code that removes a container from every engine that is there.
+func removeScript(name string) string {
+	return "for e in " + strings.Join(engines, " ") + `; do command -v "$e" >/dev/null 2>&1 && "$e" rm -f ` + sshconn.ShellQuote(name) + " >/dev/null 2>&1; done; exit 0"
+}
+
+// dockerScript is the shell code that starts the server in a container of Docker or Podman,
+// with the workspace mounted at its own path and the container's folder set to it. SELinux,
+// as on Fedora, would keep the container from reading the workspace, so its labels are off
+// for the container; elsewhere that changes nothing.
 func dockerScript(opts StartOptions) string {
 	d := opts.Docker
 	var b strings.Builder
 	b.WriteString(pathPrefix(opts.Paths))
-	b.WriteString(dockerCheck(d.Image))
-	b.WriteString("exec docker run --rm -i --init --name ")
+	b.WriteString(engineCheck(d.Image))
+	b.WriteString(`exec "$engine" run --rm -i --init --security-opt label=disable --name `)
 	b.WriteString(sshconn.ShellQuote(containerName(opts.ID)))
 	word := func(flag, value string) {
 		b.WriteString(" ")

@@ -37,9 +37,16 @@ describe("where servers run", () => {
 });
 
 describe("building an image", () => {
-  it("pipes the Dockerfile to docker build on one line", () => {
-    expect(buildCommand({ image: "matrix-lsp/gopls", dockerfile: "FROM golang:latest\nRUN echo 'hi'\n\n" })).toBe(
-      `printf '%s\\n' 'FROM golang:latest' 'RUN echo '\\''hi'\\''' | docker build --pull -t 'matrix-lsp/gopls' -`,
+  it("pipes the Dockerfile to the build of Docker or Podman, whichever runs, in sh", () => {
+    const command = buildCommand({ image: "matrix-lsp/gopls", dockerfile: "FROM golang:latest\nRUN echo 'hi'\n\n" });
+    // sh runs it whatever the terminal's shell is; this is what sh gets.
+    expect(command.startsWith("sh -c '") && command.endsWith("'")).toBe(true);
+    const script = command.slice("sh -c '".length, -1).split(`'\\''`).join("'");
+    expect(script).toBe(
+      String.raw`PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:/opt/podman/bin"; ` +
+        String.raw`e=; for c in docker podman; do if command -v "$c" >/dev/null 2>&1 && "$c" info >/dev/null 2>&1; then e=$c; break; fi; done; ` +
+        String.raw`[ -n "$e" ] || e=$(command -v docker || command -v podman) || { echo "Neither Docker nor Podman is installed." >&2; exit 127; }; ` +
+        String.raw`printf '%s\n' 'FROM golang:latest' 'RUN echo '\''hi'\''' | "$e" build --pull -t 'matrix-lsp/gopls' -`,
     );
     expect(shellQuote("a b")).toBe("'a b'");
   });

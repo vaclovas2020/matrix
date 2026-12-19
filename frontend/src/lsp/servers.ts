@@ -2,7 +2,8 @@
 // the open workspace. A server starts the first time a file of its languages opens, and
 // stops when the workspace closes or disconnects, or when its plugin is disabled. When a
 // server isn't installed, Matrix offers to install it in a terminal, or, for a server that
-// can run in Docker, to build its image and run it in Docker instead (see runtime.ts).
+// can run in Docker, to build its image and run it in Docker or Podman instead (see
+// runtime.ts).
 import type * as lsp from "vscode-languageserver-protocol";
 import { create } from "zustand";
 import { LSP, errMsg, uid } from "../api";
@@ -301,7 +302,7 @@ export async function offerInstall(client: LanguageClient, ask = false) {
   const container = docker && { id: "docker", label: inDocker ? "Build Docker Image" : "Run in Docker", primary: inDocker || !install };
   const both = !!(local && container);
   const message = inDocker
-    ? `${name}'s Docker image isn't built on ${where}, or Docker isn't running there. ${both ? `Build it, or install ${name} on ${where} itself?` : "Build it?"}`
+    ? `${name}'s Docker image isn't built on ${where}, or neither Docker nor Podman is running there. ${both ? `Build it, or install ${name} on ${where} itself?` : "Build it?"}`
     : `${name} isn't installed on ${where}. ${both ? "Install it there, or run it in Docker?" : container ? "Run it in Docker?" : "Install it?"}`;
   const buttons = (inDocker ? [container, local] : [local, container]).filter((b) => !!b);
   const detail = both
@@ -372,7 +373,7 @@ async function installed(client: LanguageClient, runtime: Runtime) {
   const { name } = client.spec;
   const { where } = client.place;
   if (found) void relaunch(client);
-  else if (runtime === "docker") toast(`${name} still can't start in Docker on ${where}. Is Docker running?`, true);
+  else if (runtime === "docker") toast(`${name} still can't start in Docker on ${where}. Is Docker or Podman running?`, true);
   else toast(`${name} still isn't installed on ${where}.`, true);
 }
 

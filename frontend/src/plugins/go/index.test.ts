@@ -16,6 +16,6 @@ it("registers gopls, which go install puts in ~/go/bin", async () => {
 
 it("runs gopls in Docker too, in an image built with go install, keeping the module cache", () => {
   expect(GOPLS.docker).toMatchObject({ image: "matrix-lsp/gopls", command: "gopls", volumes: ["matrix-go-mod:/go/pkg/mod", "matrix-go-cache:/root/.cache"], env: { GOTOOLCHAIN: "auto" } });
-  expect(GOPLS.docker.dockerfile).toBe("FROM golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n");
+  expect(GOPLS.docker.dockerfile).toBe("FROM docker.io/library/golang:latest\nRUN go install golang.org/x/tools/gopls@latest\n");
   expect(() => register("go", GOPLS)()).not.toThrow();
 });

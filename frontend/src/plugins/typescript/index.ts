@@ -39,7 +39,7 @@ export const TS_SERVER = {
   // may not be the container's Linux; then the image's TypeScript serves it.
   docker: {
     image: "matrix-lsp/typescript",
-    dockerfile: "FROM node:lts-slim\nRUN npm install -g typescript\n",
+    dockerfile: "FROM docker.io/library/node:lts-slim\nRUN npm install -g typescript\n",
   },
 };
 

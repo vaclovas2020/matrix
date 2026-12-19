@@ -445,7 +445,7 @@ describe("running in Docker", () => {
     await vi.waitFor(() => expect(useApp.getState().terms).toHaveLength(1));
     useApp.setState({ terms: [] });
     await vi.waitFor(() =>
-      expect(useApp.getState().toast).toMatchObject({ text: "gopls still can't start in Docker on me@box. Is Docker running?", error: true }),
+      expect(useApp.getState().toast).toMatchObject({ text: "gopls still can't start in Docker on me@box. Is Docker or Podman running?", error: true }),
     );
   });
 
@@ -455,7 +455,7 @@ describe("running in Docker", () => {
     const d = await dialog();
     expect(d).toMatchObject({
       title: "gopls can't start in Docker",
-      message: "gopls's Docker image isn't built on me@box, or Docker isn't running there. Build it, or install gopls on me@box itself?",
+      message: "gopls's Docker image isn't built on me@box, or neither Docker nor Podman is running there. Build it, or install gopls on me@box itself?",
     });
     expect(d.kind === "confirm" && d.buttons.map((b) => [b.id, b.label, !!b.primary])).toEqual([
       ["docker", "Build Docker Image", true],
@@ -506,7 +506,7 @@ describe("running in Docker", () => {
   it("asks only to build the image when it can't start in Docker and can't be installed", async () => {
     setRuntime("gopls", "me@box", "docker");
     await missing({ install: undefined });
-    expect(await dialog()).toMatchObject({ message: "gopls's Docker image isn't built on me@box, or Docker isn't running there. Build it?", detail: build });
+    expect(await dialog()).toMatchObject({ message: "gopls's Docker image isn't built on me@box, or neither Docker nor Podman is running there. Build it?", detail: build });
   });
 
   it("says when it can't check for the image", async () => {
