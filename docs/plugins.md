@@ -139,7 +139,7 @@ registering a [language server](https://microsoft.github.io/language-server-prot
 api.languages.registerServer({
   id: "gopls",               // unique among all plugins' servers
   name: "gopls",             // shown in the status bar and in messages
-  languages: ["go"],         // Monaco's language ids of the files it serves
+  languages: ["go", "go.mod", "go.work"], // Monaco's language ids of the files it serves
   command: "gopls",
   args: [],
   paths: ["$HOME/go/bin"],   // put in front of PATH; ~ and $VARIABLES are expanded

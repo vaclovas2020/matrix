@@ -1,12 +1,13 @@
 // The built-in Go plugin: runs gopls where the workspace is, for errors, completion, hover,
-// go to definition, formatting and the outline in Go files. It uses the same API as installed
-// plugins, so it is also the example for writing a plugin for another language.
+// go to definition, formatting and the outline in Go files, and errors, hover and fixes in
+// go.mod and go.work. It uses the same API as installed plugins, so it is also the example
+// for writing a plugin for another language.
 import type { PluginModule } from "../api";
 
 export const GOPLS = {
   id: "gopls",
   name: "gopls",
-  languages: ["go"],
+  languages: ["go", "go.mod", "go.work"],
   command: "gopls",
   args: [],
   // Where `go install` puts it, which a login shell's PATH often lacks.
