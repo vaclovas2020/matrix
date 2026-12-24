@@ -11,6 +11,12 @@ import "C"
 
 import "github.com/vaclovas2020/matrix/internal/menu"
 
+// The build makes _cgo_export.h where an editor can't see it. This makes one for clangd,
+// which compile_flags.txt points at it: run it again when an exported function changes.
+// Only the header stays, as gofmt would list the Go files cgo makes with it.
+//go:generate go tool cgo -objdir .cache/cgo dockmenu_darwin.go
+//go:generate find .cache/cgo -type f ! -name _cgo_export.h -delete
+
 // dock is what the Dock menu's items do. It is set once, before the app runs.
 var dock dockActions
 
