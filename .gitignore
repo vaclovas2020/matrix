@@ -33,6 +33,9 @@ go.work.sum
 # .idea/
 # .vscode/
 
+# clangd: its index, and the header go generate makes for it
+.cache
+
 # Wails
 .task
 bin

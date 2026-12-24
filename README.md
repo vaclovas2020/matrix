@@ -42,6 +42,7 @@ wails3 dev          # run with hot reload
 wails3 build        # build bin/matrix
 wails3 package      # build Matrix.app
 go test ./internal/...
+go generate .       # once, for clangd to check dockmenu_darwin.m in the editor
 cd frontend
 npx tsc --noEmit
 npm test            # Vitest; npm run test:watch reruns on changes

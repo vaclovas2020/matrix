@@ -1,0 +1,3 @@
+-fno-objc-arc
+-fmodules
+-I.cache/cgo

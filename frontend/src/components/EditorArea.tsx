@@ -307,7 +307,7 @@ function CodeEditor({ path }: { path: string | null }) {
         language: model?.getLanguageId() ?? "",
       });
     };
-    const subs = [ed.onDidChangeCursorPosition(report), ed.onDidChangeModel(report)];
+    const subs = [ed.onDidChangeCursorPosition(report), ed.onDidChangeModel(report), ed.onDidChangeModelLanguage(report)];
     return () => {
       subs.forEach((s) => s.dispose());
       ed.dispose();
