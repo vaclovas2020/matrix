@@ -134,24 +134,33 @@ const openModels = () => monaco.editor.getModels().filter(isOpenFile);
 
 const serves = (spec: ServerSpec, model: monaco.editor.ITextModel) => spec.languages.includes(model.getLanguageId());
 
-/** What each open file's model is subscribed to, to pass its edits on. */
-const watched = new WeakMap<monaco.editor.ITextModel, monaco.IDisposable>();
+/** What each open file's model is subscribed to, to pass its edits on and follow its language. */
+const watched = new WeakMap<monaco.editor.ITextModel, monaco.IDisposable[]>();
 
 function fileOpened(model: monaco.editor.ITextModel) {
   if (!isOpenFile(model) || watched.has(model)) return;
-  watched.set(
-    model,
+  watched.set(model, [
     model.onDidChangeContent((e) => {
       for (const c of clients.values()) c.change(model, e);
     }),
-  );
+    // A plugin added or took away the file's type.
+    model.onDidChangeLanguage(() => {
+      for (const c of clients.values()) c.close(model);
+      serve(model);
+    }),
+  ]);
   showMarkers(model);
+  serve(model);
+}
+
+/** Opens a file on the servers of its language, starting those that aren't running yet. */
+function serve(model: monaco.editor.ITextModel) {
   startFor(model);
   for (const c of clients.values()) if (serves(c.spec, model)) c.open(model);
 }
 
 function fileClosed(model: monaco.editor.ITextModel) {
-  watched.get(model)?.dispose();
+  for (const d of watched.get(model) ?? []) d.dispose();
   watched.delete(model);
   for (const c of clients.values()) c.close(model);
 }

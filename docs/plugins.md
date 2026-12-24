@@ -1,7 +1,7 @@
 # Matrix plugins
 
 A plugin adds to Matrix: a view in the sidebar, buttons in the status bar or the terminal
-panel, and options in a new tab. Plugins are managed on the **Plugins** page (the puzzle
+panel, options in a new tab, file types and language servers. Plugins are managed on the **Plugins** page (the puzzle
 button above the menu button at the bottom of the activity bar, or Matrix › Plugins…).
 From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
@@ -129,6 +129,39 @@ api.sessions.registerOption({
 
 The option appears in a blank tab, and in the main area when no tab is open, under New
 Terminal.
+
+### File types
+
+A plugin can say which files are in a language, by extension or by name. The language can be
+one Matrix knows, which then highlights those files too, or a new one:
+
+```js
+api.languages.register({
+  id: "objective-c",        // Monaco's id of the language, or a new id
+  extensions: [".mm"],
+  filenames: [],            // whole names, e.g. ["Podfile"]
+});
+
+api.languages.register({
+  id: "toy",
+  extensions: [".toy"],
+  aliases: ["Toy"],         // its names
+  tokens: { tokenizer: { root: [[/\blet\b/, "keyword"], [/#.*/, "comment"]] } },
+  configuration: { comments: { lineComment: "#" }, brackets: [["{", "}"]] },
+});
+```
+
+An `id` and at least one extension or name are required. `tokens` is a
+[Monarch](https://microsoft.github.io/monaco-editor/monarch.html) definition, and
+`configuration` Monaco's `LanguageConfiguration`. Only a new language can have them: the
+highlighting of a language Matrix knows, or that another plugin added, can't be replaced.
+
+The last plugin to register an extension or a name has it. Files that are open change to the
+language at once, and to the one they had before when the plugin is disabled. Matrix releases
+up to 1.11.0 don't have `register`; a plugin that also works without it can call
+`api.languages.register?.(…)`.
+
+A language server serves the files of its `languages`, also those added this way.
 
 ### Language servers
 

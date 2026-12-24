@@ -77,6 +77,13 @@ describe("editor", () => {
     expect(useApp.getState()).toMatchObject({ cursor: null, language: "" });
   });
 
+  it("shows the file's language, also when a plugin adds its type", () => {
+    render(<EditorArea />);
+    expect(useApp.getState().language).toBe("plaintext");
+    act(() => monaco.languages.register({ id: "notes", filenames: ["a.txt"] }));
+    expect(useApp.getState().language).toBe("notes");
+  });
+
   it("is removed together with the component", () => {
     render(<EditorArea />).unmount();
     expect(monaco.editor.getEditors()).toHaveLength(0);

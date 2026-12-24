@@ -7,6 +7,7 @@ import { isLocal, useApp } from "../store";
 import { content, openFileTab, remote, target } from "../test/fixtures";
 import { fakeServer, flush } from "../test/lsp";
 import * as terminals from "../terminals";
+import { registerLanguage } from "../plugins/languages";
 import type { ServerSpec } from "./client";
 import { installWorkerFallback } from "./fallback";
 import { buildCommand, DOCKER_PATHS, runtimeOf, setRuntime } from "./runtime";
@@ -123,6 +124,29 @@ describe("documents", () => {
     expect(server.calls("textDocument/didChange")[0].params.contentChanges[0].text).toBe("// x\n");
     expect(server.calls("textDocument/didSave")).toHaveLength(1);
     expect(server.calls("textDocument/didClose")[0].params).toEqual({ textDocument: { uri } });
+  });
+
+  it("follows a file whose language changes, as when a plugin adds its type", async () => {
+    const server = fakeServer();
+    register();
+    const path = "/repo/main.golike";
+    open(path);
+    await flush();
+    expect(server.started).toHaveLength(0);
+
+    const off = registerLanguage({ id: "go", extensions: [".golike"] });
+    disposers.push(off);
+    await vi.waitFor(() => expect(server.calls("textDocument/didOpen")).toHaveLength(1));
+    expect(server.calls("textDocument/didOpen")[0].params.textDocument).toMatchObject({ uri: `file://${path}`, languageId: "go" });
+
+    off();
+    await flush();
+    expect(server.calls("textDocument/didClose").map((m) => m.params.textDocument.uri)).toEqual([`file://${path}`]);
+    // The server is running already.
+    disposers.push(registerLanguage({ id: "go", extensions: [".golike"] }));
+    await flush();
+    expect(server.calls("textDocument/didOpen")).toHaveLength(2);
+    expect(server.started).toHaveLength(1);
   });
 
   it("leaves previews of other files out", async () => {

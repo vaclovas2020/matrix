@@ -5,9 +5,11 @@ import { useApp } from "../store";
 import * as terminals from "../terminals";
 import { content, entry, remote, target, termTab } from "../test/fixtures";
 import { createAPI, type Disposer } from "./api";
+import { registerLanguage } from "./languages";
 import { useContributions } from "./registry";
 
 vi.mock("../terminals");
+vi.mock("./languages");
 
 beforeEach(() => {
   vi.mocked(terminals.create).mockReturnValue({ cols: 80, rows: 24 });
@@ -45,6 +47,18 @@ it("registers language servers, and takes them away with the plugin", () => {
   // Free again once it is gone.
   createAPI("q", disposers).languages.registerServer(spec);
   disposers[1]();
+});
+
+it("registers file types, and takes them away with the plugin", () => {
+  const off = vi.fn<() => void>();
+  vi.mocked(registerLanguage).mockReturnValue(off);
+  const disposers: Disposer[] = [];
+  const spec = { id: "objective-c", extensions: [".mm"] };
+  createAPI("p", disposers).languages.register(spec);
+  expect(registerLanguage).toHaveBeenCalledExactlyOnceWith(spec);
+  expect(disposers).toHaveLength(1);
+  disposers[0]();
+  expect(off).toHaveBeenCalledOnce();
 });
 
 it("opens terminals where the workspace is, and shows and closes them", async () => {
