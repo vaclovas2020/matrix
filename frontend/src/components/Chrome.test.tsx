@@ -68,6 +68,21 @@ describe("Dialogs", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
+  it("shows a dialog that waited for another, with its own button focused", async () => {
+    const buttons = [{ id: "later", label: "Not now" }, { id: "install", label: "Install", primary: true }];
+    const { answer, user } = await ask(() => confirmDialog("ty isn't installed", "Install it?", buttons));
+    let second!: Promise<string | null>;
+    await act(async () => void (second = confirmDialog("Ruff isn't installed", "Install it?", buttons)));
+    expect(screen.queryByText("Ruff isn't installed")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+    expect(await answer).toBe("later");
+    expect(screen.queryByText("ty isn't installed")).not.toBeInTheDocument();
+    expect(screen.getByText("Ruff isn't installed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await second).toBe("install");
+  });
+
   it("returns the clicked button, and null on Escape", async () => {
     const buttons = [{ id: "yes", label: "Yes", primary: true }];
     const { answer, user } = await ask(() => confirmDialog("Sure?", "Really", buttons, "details"));

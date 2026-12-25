@@ -320,6 +320,22 @@ describe("a server that isn't installed", () => {
     expect(LSP.Which).toHaveBeenCalledWith("c1", "gopls", ["$HOME/go/bin"]);
   });
 
+  it("offers each of two servers for a language, one after the other", async () => {
+    const server = fakeServer({ initialize: () => new Promise(() => {}) });
+    register();
+    register({ id: "lint", name: "golangci-lint" });
+    open(main);
+    await vi.waitFor(() => expect(server.started).toHaveLength(2));
+    await flush();
+    for (const proc of server.procs()) await server.exit(127, "", proc);
+    const first = await vi.waitUntil(() => useApp.getState().dialog);
+    expect(first.title).toBe("gopls isn't installed");
+    first.resolve("later");
+    expect(useApp.getState().dialog?.title).toBe("golangci-lint isn't installed");
+    useApp.getState().dialog!.resolve("later");
+    expect(useApp.getState().dialog).toBeNull();
+  });
+
   it("asks once, and again when its entry is clicked", async () => {
     await missing();
     (await vi.waitUntil(() => useApp.getState().dialog)).resolve("later");

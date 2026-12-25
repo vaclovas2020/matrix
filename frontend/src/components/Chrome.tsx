@@ -91,8 +91,11 @@ export function Dialogs() {
 
   // A new prompt starts with its initial text, set during render so the first frame shows it.
   const [shown, setShown] = useState(dialog);
+  // Counts the dialogs, so one that waited for another starts afresh, with its own button focused.
+  const [turn, setTurn] = useState(0);
   if (dialog !== shown) {
     setShown(dialog);
+    setTurn(turn + 1);
     if (dialog?.kind === "prompt") {
       setValue(dialog.initial);
       setChecked(!!dialog.option?.checked);
@@ -128,7 +131,7 @@ export function Dialogs() {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={() => dialog.resolve(null)}>
-      <div className="w-[440px] max-w-[90vw] rounded-lg bg-panel p-4 shadow-2xl ring-1 ring-line" onMouseDown={(e) => e.stopPropagation()}>
+      <div key={turn} className="w-[440px] max-w-[90vw] rounded-lg bg-panel p-4 shadow-2xl ring-1 ring-line" onMouseDown={(e) => e.stopPropagation()}>
         <h2 className="mb-2 font-semibold text-fg">{dialog.title}</h2>
         {dialog.kind === "prompt" ? (
           <form

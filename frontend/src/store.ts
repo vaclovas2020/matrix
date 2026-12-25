@@ -241,10 +241,28 @@ export function toast(text: string, error = false) {
   toastTimer = window.setTimeout(() => set({ toast: null }), error ? 6000 : 2500);
 }
 
+/** Dialogs that wait for the open one to be answered, oldest first. */
+const waiting: Dialog[] = [];
+
+/**
+ * Shows a dialog and resolves to its answer. While another is open it waits its turn, as when
+ * two language servers aren't installed: taking its place would leave the first unanswered.
+ */
+function ask<R>(make: (answer: (r: R) => void) => Dialog): Promise<R> {
+  return new Promise((resolve) => {
+    const dialog = make((r) => {
+      // Answered already, as by a second click.
+      if (get().dialog !== dialog) return;
+      set({ dialog: waiting.shift() ?? null });
+      resolve(r);
+    });
+    if (get().dialog) waiting.push(dialog);
+    else set({ dialog });
+  });
+}
+
 export function promptText(title: string, initial = "", opts: { label?: string; secret?: boolean } = {}) {
-  return new Promise<string | null>((resolve) =>
-    set({ dialog: { kind: "prompt", title, initial, ...opts, resolve: (v) => (set({ dialog: null }), resolve(v)) } }),
-  );
+  return ask<string | null>((answer) => ({ kind: "prompt", title, initial, ...opts, resolve: (v) => answer(v) }));
 }
 
 /** Asks for text with a checkbox below the field. Resolves to both, or null if cancelled. */
@@ -253,24 +271,18 @@ export function promptWithOption(
   option: { label: string; checked: boolean },
   opts: { label?: string; secret?: boolean } = {},
 ) {
-  return new Promise<{ value: string; checked: boolean } | null>((resolve) =>
-    set({
-      dialog: {
-        kind: "prompt",
-        title,
-        initial: "",
-        ...opts,
-        option,
-        resolve: (v, checked) => (set({ dialog: null }), resolve(v === null ? null : { value: v, checked: !!checked })),
-      },
-    }),
-  );
+  return ask<{ value: string; checked: boolean } | null>((answer) => ({
+    kind: "prompt",
+    title,
+    initial: "",
+    ...opts,
+    option,
+    resolve: (v, checked) => answer(v === null ? null : { value: v, checked: !!checked }),
+  }));
 }
 
 export function confirmDialog(title: string, message: string, buttons: DialogButton[], detail?: string) {
-  return new Promise<string | null>((resolve) =>
-    set({ dialog: { kind: "confirm", title, message, detail, buttons, resolve: (v) => (set({ dialog: null }), resolve(v)) } }),
-  );
+  return ask<string | null>((answer) => ({ kind: "confirm", title, message, detail, buttons, resolve: answer }));
 }
 
 // ---------- sidebar ----------

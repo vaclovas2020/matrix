@@ -29,6 +29,33 @@ beforeEach(() => {
   useApp.setState({ ...useApp.getInitialState(), conn: remote, target, root: "/repo" }, true);
 });
 
+describe("dialogs", () => {
+  const ok = [{ id: "ok", label: "OK" }];
+
+  it("shows them one after another, in the order they were asked", async () => {
+    const answers = [store.confirmDialog("First", "", ok), store.promptText("Second"), store.promptWithOption("Third", { label: "Remember it", checked: true })];
+    expect(state().dialog?.title).toBe("First");
+    state().dialog!.resolve(null);
+    expect(state().dialog?.title).toBe("Second");
+    state().dialog!.resolve("text");
+    expect(state().dialog?.title).toBe("Third");
+    state().dialog!.resolve("secret");
+    expect(state().dialog).toBeNull();
+    expect(await Promise.all(answers)).toEqual([null, "text", { value: "secret", checked: false }]);
+  });
+
+  it("takes only the first answer, and none for the dialog after it", async () => {
+    const first = store.confirmDialog("First", "", ok);
+    const second = store.confirmDialog("Second", "", ok);
+    const shown = state().dialog!;
+    shown.resolve("ok");
+    shown.resolve(null);
+    expect(state().dialog?.title).toBe("Second");
+    state().dialog!.resolve(null);
+    expect(await Promise.all([first, second])).toEqual(["ok", null]);
+  });
+});
+
 describe("opening files", () => {
   it("adds a tab and makes it current", async () => {
     vi.mocked(FS.ReadFile).mockResolvedValue(content("hi", { mtime: 5 }));
