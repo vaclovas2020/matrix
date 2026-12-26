@@ -240,7 +240,8 @@ The status bar counts the errors and warnings in the open files. Its tooltip lis
 and their state. Servers can send their diagnostics, or wait to be asked for them
 (`diagnosticProvider`), as TypeScript 7's does: Matrix then asks for each file's when it opens,
 and again once edits pause, for every open file when the server says files depend on each
-other.
+other. A server can do both, as rust-analyzer does, which sends what `cargo check` finds and is
+asked for its own: Matrix shows the two together.
 
 The TypeScript plugin's server is a launcher, `sh -c`, that runs in the workspace's folder and
 picks one: the project's own TypeScript 7 or later (`node_modules/.bin/tsc --lsp --stdio`),

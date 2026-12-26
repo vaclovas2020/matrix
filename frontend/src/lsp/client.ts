@@ -5,7 +5,7 @@ import { Events } from "@wailsio/runtime";
 import type * as lsp from "vscode-languageserver-protocol";
 import { AppEvents, LSP, errMsg, uid, type LspExitEvent } from "../api";
 import type { monaco } from "../monaco-setup";
-import { fileUri, toRange } from "./convert";
+import { fileUri, toRange, uriPath } from "./convert";
 import { Connection, ErrorCodes, ResponseError, type CancellationToken } from "./jsonrpc";
 import { DOCKER_PATHS, runtimeOf, type DockerSpec, type Runtime } from "./runtime";
 
@@ -168,6 +168,12 @@ export class LanguageClient {
    * of each document, and how often it was asked, so only the latest answer counts.
    */
   private pulls = new Map<string, { resultId?: string; asked: number }>();
+  /**
+   * The diagnostics the server sent, and those it was asked for, by address. A server can do
+   * both, as rust-analyzer does: it sends what cargo finds, and answers with its own.
+   */
+  private sent = new Map<string, lsp.Diagnostic[]>();
+  private answered = new Map<string, lsp.Diagnostic[]>();
   /** The documents whose diagnostics are to be asked for once the edits pause. */
   private due = new Set<string>();
   private pullTimer: ReturnType<typeof setTimeout> | undefined;
@@ -332,7 +338,7 @@ export class LanguageClient {
     this.docs.delete(uri);
     void this.conn?.notify("textDocument/didClose", { textDocument: { uri } } satisfies lsp.DidCloseTextDocumentParams);
     // A server that is asked for diagnostics sends none for a closed file, so they go here.
-    if (this.pulls.delete(uri)) this.events.diagnostics(this, uri, []);
+    if (this.pulls.delete(uri)) this.report(this.answered, uri, []);
     this.due.delete(uri);
   }
 
@@ -403,7 +409,20 @@ export class LanguageClient {
     // A later answer counts instead, and a closed file or a stopped server has none.
     if (this.conn !== conn || this.pulls.get(uri)?.asked !== asked) return;
     this.pulls.set(uri, { resultId: report?.resultId, asked });
-    if (report?.kind === "full") this.events.diagnostics(this, uri, report.items ?? []);
+    if (report?.kind === "full") this.report(this.answered, uri, report.items ?? []);
+  }
+
+  /**
+   * Keeps the diagnostics the server sent for a file, or answered with, and passes them on
+   * with the other kind, which still holds. Servers may escape an address otherwise than
+   * Matrix does, so it is written as Matrix writes it.
+   */
+  private report(kind: Map<string, lsp.Diagnostic[]>, address: string, list: lsp.Diagnostic[]) {
+    const path = uriPath(address);
+    const uri = path === null ? address : fileUri(path);
+    if (list.length) kind.set(uri, list);
+    else kind.delete(uri);
+    this.events.diagnostics(this, uri, [...(this.answered.get(uri) ?? []), ...(this.sent.get(uri) ?? [])]);
   }
 
   // ---------- the server's side ----------
@@ -411,7 +430,7 @@ export class LanguageClient {
   private handle(conn: Connection) {
     conn.onNotification("textDocument/publishDiagnostics", (p) => {
       const { uri, diagnostics } = p as lsp.PublishDiagnosticsParams;
-      this.events.diagnostics(this, uri, diagnostics ?? []);
+      this.report(this.sent, uri, diagnostics ?? []);
     });
     conn.onNotification("window/showMessage", (p) => {
       const { type, message } = p as lsp.ShowMessageParams;
@@ -477,6 +496,8 @@ export class LanguageClient {
     this.capabilities = null;
     this.docs.clear();
     this.pulls.clear();
+    this.sent.clear();
+    this.answered.clear();
     this.due.clear();
     clearTimeout(this.pullTimer);
     this.outbox = Promise.resolve();

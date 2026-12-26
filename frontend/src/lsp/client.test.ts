@@ -396,6 +396,44 @@ describe("diagnostics a server waits to be asked for", () => {
     expect(server.calls("textDocument/diagnostic")).toHaveLength(0);
   });
 
+  it("keeps those the server sends apart from those it answers with", async () => {
+    // As rust-analyzer does: it sends what cargo finds, then asks to be asked for its own.
+    vi.spyOn(console, "debug").mockImplementation(() => {});
+    const file = "/home/me/proj/a+b.go";
+    const uri = monaco.Uri.file(file).toString();
+    const theirs = "file:///home/me/proj/a+b.go";
+    expect(uri).not.toBe(theirs);
+    let own = [diag("own")];
+    const { server, events, client } = await ready({}, { ...caps({ interFileDependencies: true }), "textDocument/diagnostic": () => ({ kind: "full", items: own }) });
+    const messages = () => {
+      expect(events.diagnostics).toHaveBeenLastCalledWith(client, uri, expect.anything());
+      return events.diagnostics.mock.lastCall![2].map((d) => d.message);
+    };
+    const m = model(file, "package a\n");
+    client.open(m);
+    await vi.waitFor(() => expect(messages()).toEqual(["own"]));
+
+    await server.notify("textDocument/publishDiagnostics", { uri: theirs, diagnostics: [diag("cargo")] });
+    expect(messages()).toEqual(["own", "cargo"]);
+    own = [diag("newer")];
+    await server.ask("workspace/diagnostic/refresh", null, "refresh");
+    await vi.waitFor(() => expect(messages()).toEqual(["newer", "cargo"]));
+
+    await server.notify("textDocument/publishDiagnostics", { uri: theirs, diagnostics: [] });
+    expect(messages()).toEqual(["newer"]);
+
+    // Closing a file only takes away what the server was asked for.
+    await server.notify("textDocument/publishDiagnostics", { uri: theirs, diagnostics: [diag("cargo")] });
+    client.close(m);
+    expect(messages()).toEqual(["cargo"]);
+
+    // A server that starts again starts with neither.
+    await server.exit(1);
+    await vi.waitFor(() => expect(client.state).toBe("ready"));
+    client.open(m);
+    await vi.waitFor(() => expect(messages()).toEqual(["newer"]));
+  });
+
   it("drops an answer that comes after the server stopped", async () => {
     let answer: (r: unknown) => void = () => {};
     const { server, events, client } = await ready({}, { ...caps({}), "textDocument/diagnostic": () => new Promise((r) => (answer = r)) });
