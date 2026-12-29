@@ -6,6 +6,8 @@ includes:
 vars:
   # Docker image for cross-compilation (used when building on non-macOS)
   CROSS_IMAGE: wails-cross
+  # Where build:cli puts matrix-cli, to be copied into the app bundle's Resources.
+  CLI_DIR: '{{.BIN_DIR}}/matrix-cli'
 
 tasks:
   build:
@@ -37,6 +39,7 @@ tasks:
           DEV:
             ref: .DEV
       - task: common:generate:icons
+      - task: build:cli
     preconditions:
       - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
         msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.16.0 (requires Go 1.24+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
@@ -54,6 +57,39 @@ tasks:
       CGO_CFLAGS: "-mmacosx-version-min=13.0"
       CGO_LDFLAGS: "-mmacosx-version-min=13.0"
       MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+  # The MCP server that Matrix installs on this Mac and on SSH hosts, for every platform it
+  # runs on. internal/mcp knows the names of the files.
+  build:cli:
+    summary: Builds matrix-cli for macOS (universal) and Linux (x86-64 and ARM64)
+    run: once
+    sources:
+      - cli/Cargo.toml
+      - cli/Cargo.lock
+      - cli/rust-toolchain.toml
+      - cli/.cargo/config.toml
+      - cli/src/**/*.rs
+    generates:
+      - "{{.CLI_DIR}}/matrix-cli-*"
+      - "{{.CLI_DIR}}/VERSION"
+    preconditions:
+      - sh: command -v cargo
+        msg: "Rust isn't installed. Get it with rustup: https://rustup.rs"
+    cmds:
+      # In cli/, where rust-toolchain.toml has rustup install the targets.
+      - cd cli && cargo build --release --locked {{range .CLI_TARGETS}}--target {{.}} {{end}}
+      - rm -rf "{{.CLI_DIR}}" && mkdir -p "{{.CLI_DIR}}"
+      - >-
+        lipo -create -output "{{.CLI_DIR}}/matrix-cli-darwin"
+        cli/target/aarch64-apple-darwin/release/matrix-cli
+        cli/target/x86_64-apple-darwin/release/matrix-cli
+      - cp cli/target/x86_64-unknown-linux-musl/release/matrix-cli "{{.CLI_DIR}}/matrix-cli-linux-x86_64"
+      - cp cli/target/aarch64-unknown-linux-musl/release/matrix-cli "{{.CLI_DIR}}/matrix-cli-linux-aarch64"
+      - sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml > "{{.CLI_DIR}}/VERSION"
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    vars:
+      CLI_TARGETS: [aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
 
   build:docker:
     summary: Cross-compiles for macOS using Docker (for Linux/Windows hosts)
@@ -141,6 +177,7 @@ tasks:
         if [ -f build/darwin/Assets.car ]; then
           cp build/darwin/Assets.car "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
         fi
+      - cp -R "{{.CLI_DIR}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
@@ -170,6 +207,7 @@ tasks:
         if [ -f build/darwin/Assets.car ]; then
           cp build/darwin/Assets.car "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Resources"
         fi
+      - cp -R "{{.CLI_DIR}}" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Resources"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS"
       - cp "build/darwin/Info.dev.plist" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/Info.plist"
       - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
@@ -185,6 +223,13 @@ tasks:
     platforms: [darwin]
     cmds:
       - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      # Notarization wants every Mac program in the bundle signed, and the bundle's signature
+      # covers this one, so it goes first.
+      - >-
+        codesign --force --options runtime --timestamp
+        --identifier com.vaclovas2020.matrix.cli
+        {{if .SIGN_KEYCHAIN}}--keychain "{{.SIGN_KEYCHAIN}}"{{end}}
+        --sign "{{.APP_IDENTITY}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/matrix-cli/matrix-cli-darwin"
       - >-
         codesign --force --options runtime --timestamp
         --entitlements build/darwin/entitlements.plist

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Application } from "@wailsio/runtime";
 import { beforeEach, expect, it, vi } from "vitest";
-import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, useApp } from "../store";
 import { withClaudeCode } from "../test/plugins";
 import { checkForUpdates } from "../updates";
 import { ActivityBar } from "./ActivityBar";
@@ -54,16 +54,26 @@ const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Menu"
 const items = () =>
   [...screen.getByRole("menu", { name: "Matrix" }).querySelectorAll("li")].map((li) => (li.getAttribute("role") === "separator" ? "-" : li.textContent));
 
-it("opens the Matrix menu below the sidebar and Plugins buttons", async () => {
+it("opens the Matrix menu below the sidebar and page buttons", async () => {
   render(<ActivityBar />);
   const buttons = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-  expect(buttons.slice(-3)).toEqual(["Hide sidebar", "Plugins", "Menu"]);
+  expect(buttons.slice(-4)).toEqual(["Hide sidebar", "MCP Tools", "Plugins", "Menu"]);
   expect(screen.queryByRole("menu")).toBeNull();
   await openMenu();
   expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "true");
   expect(items()).toEqual(["About Matrix", "Release Notes…", "Plugins…", "Check for Updates…", "-", "Quit Matrix"]);
   await openMenu();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("opens the MCP Tools page, and shows when it is the active tab", async () => {
+  render(<ActivityBar />);
+  const tools = screen.getByRole("button", { name: "MCP Tools" });
+  expect(tools).not.toHaveAttribute("aria-current");
+  await userEvent.click(tools);
+  expect(useApp.getState()).toMatchObject({ pages: [MCP_KEY], active: MCP_KEY });
+  expect(tools).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("button", { name: "Plugins" })).not.toHaveAttribute("aria-current");
 });
 
 it("opens the Plugins page, and shows when it is the active tab", async () => {

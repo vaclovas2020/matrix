@@ -6,7 +6,7 @@ import { About, FS, Git, Plugins, Term, Updates, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { withClaudeCode } from "../test/plugins";
@@ -335,6 +335,13 @@ describe("About Matrix", () => {
     expect(await screen.findByText("The marketplace has no plugins yet.")).toBeInTheDocument();
     // Its tab, before the button that opens a new one.
     expect(screen.getByText("Plugins", { selector: "span" }).closest("div")!.nextElementSibling).toBe(screen.getByRole("button", { name: "New tab" }));
+  });
+
+  it("opens the MCP Tools page in a tab of its own", () => {
+    render(<EditorArea />);
+    act(() => openPage(MCP_KEY));
+    expect(screen.getByRole("heading", { name: "MCP Tools" })).toBeInTheDocument();
+    expect(screen.getByText("MCP Tools", { selector: "span" })).toBeInTheDocument();
   });
 
   it("is the only tab when nothing else is open", () => {

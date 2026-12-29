@@ -7,6 +7,7 @@ import (
 	"github.com/vaclovas2020/matrix/internal/about"
 	"github.com/vaclovas2020/matrix/internal/git"
 	"github.com/vaclovas2020/matrix/internal/lsp"
+	"github.com/vaclovas2020/matrix/internal/mcp"
 	"github.com/vaclovas2020/matrix/internal/menu"
 	"github.com/vaclovas2020/matrix/internal/plugins"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
@@ -119,6 +120,7 @@ func main() {
 	updates := update.NewService(version)
 	files := remotefs.NewService(reg)
 	plugs := plugins.NewService(version, builtinPlugins)
+	commands := shell.NewService(reg)
 	layout := openLayout()
 	menus := menu.NewService(func() []string {
 		var aliases []string
@@ -137,7 +139,8 @@ func main() {
 			application.NewService(git.NewService(reg)),
 			application.NewService(terms),
 			application.NewService(servers),
-			application.NewService(shell.NewService(reg)),
+			application.NewService(commands),
+			application.NewService(mcp.NewService(reg, commands)),
 			application.NewService(updates),
 			application.NewService(windows),
 			application.NewService(menus),

@@ -1,6 +1,6 @@
 # Matrix
 
-A macOS code editor built with Wails 3: Go backend (`internal/`), React + TypeScript frontend (`frontend/`). It edits local folders or folders on SSH hosts.
+A macOS code editor built with Wails 3: Go backend (`internal/`), React + TypeScript frontend (`frontend/`), and `matrix-cli`, an MCP server for coding agents in Rust (`cli/`). It edits local folders or folders on SSH hosts.
 
 ## Workflow
 
@@ -15,12 +15,13 @@ Run what CI runs (`.github/workflows/ci.yml`) before committing:
 
 - Go: `gofmt -l .` (must list nothing), `go mod tidy -diff` (must show nothing), `go test -tags server -cover ./internal/...`
 - Frontend, in `frontend/`: `npx tsc --noEmit`, `npm run lint`, `npm run test:coverage`
+- Rust, in `cli/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`
 
 After changing Go code, also check it for gopls warnings and errors, which CI doesn't run but the editor shows: `gopls check $(git ls-files '*.go')` from the repo root must list nothing. Fix what it reports before committing, in the code rather than with a `//nolint` comment, which gopls ignores.
 
 CI fails when coverage drops below a minimum: 90% of Go statements (leaving out `internal/testsshd`), set by `MIN_COVERAGE` in `ci.yml`, and the frontend thresholds in `frontend/vitest.config.ts`. It shows the coverage in each job's summary.
 
-Add or update tests with every fix or feature: Go tests next to the code, frontend tests as `*.test.ts(x)` next to the file.
+Add or update tests with every fix or feature: Go tests next to the code, frontend tests as `*.test.ts(x)` next to the file, Rust tests in the module or in `cli/tests/`.
 
 ## Running the app
 
@@ -36,6 +37,8 @@ Before opening a PR that changes the app, ask me whether to bump the version, as
 
 - `build/config.yml`: `version: "x.y.z"`
 - `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`: `CFBundleShortVersionString` and `CFBundleVersion`
+
+`matrix-cli` has a version of its own, in `cli/Cargo.toml` (and `cli/Cargo.lock`). Raise it only when `cli/` changes what the program does: the MCP Tools page offers an update wherever an older one is installed.
 
 PRs that only touch CI or build tooling don't bump it. I tag releases (`vX.Y.Z`) myself.
 

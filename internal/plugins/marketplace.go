@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/vaclovas2020/matrix/internal/semver"
 )
 
 // DefaultMarketplace is where the Plugins page finds plugins to install.
@@ -63,7 +65,7 @@ func (s *Service) Catalogue() ([]Listing, error) {
 // newer; s.mu is held.
 func (s *Service) markInstalled(l *Listing) {
 	l.Installed = s.installedVersion(l.ID)
-	l.Newer = l.Installed != "" && l.Installed != "?" && compareVersions(l.Version, l.Installed) > 0
+	l.Newer = l.Installed != "" && l.Installed != "?" && semver.Compare(l.Version, l.Installed) > 0
 }
 
 func (s *Service) fetchCatalogue() ([]Listing, error) {
@@ -84,7 +86,7 @@ func (s *Service) fetchCatalogue() ([]Listing, error) {
 	// Entries that couldn't be installed anyway are left out.
 	list := []Listing{}
 	for _, l := range body.Plugins {
-		if validID(l.ID) && versionPattern.MatchString(l.Version) && strings.TrimSpace(l.Name) != "" && l.Download != "" && !s.isBuiltin(l.ID) {
+		if validID(l.ID) && semver.Valid(l.Version) && strings.TrimSpace(l.Name) != "" && l.Download != "" && !s.isBuiltin(l.ID) {
 			l.Installed, l.Newer = "", false
 			list = append(list, l)
 		}

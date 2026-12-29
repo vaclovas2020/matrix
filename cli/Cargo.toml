@@ -1,0 +1,24 @@
+[package]
+name = "matrix-cli"
+version = "0.1.3"
+edition = "2024"
+description = "MCP server that lets coding agents change the files of a Matrix workspace"
+license-file = "../LICENSE"
+repository = "https://github.com/vaclovas2020/matrix"
+publish = false
+
+[dependencies]
+cap-std = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# The binary is copied to every host it is used on, so it is kept small.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

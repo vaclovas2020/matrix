@@ -161,3 +161,38 @@ jobs:
           );
           console.log(["## Frontend coverage", "", "| Metric | Coverage | Covered |", "| --- | ---: | ---: |", ...rows].join("\n"));
           EOF
+
+  rust:
+    name: Rust checks
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Linux, as the SSH hosts matrix-cli is installed on are. The release workflow runs the
+    # same tests on a Mac.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The runner has rustup; cli/rust-toolchain.toml says what it installs.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      # The programs that go to SSH hosts. The one for this machine is tried too.
+      - name: Build for Linux
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          target/x86_64-unknown-linux-musl/release/matrix-cli tools
