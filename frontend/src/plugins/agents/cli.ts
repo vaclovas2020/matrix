@@ -41,6 +41,58 @@ export interface AgentSpec {
   deleteSessions(api: MatrixPluginAPI, connId: string, root: string): Promise<number>;
 }
 
+/** Where a long title (a whole first prompt, say) is cut off. */
+const MAX_TITLE = 200;
+
+/** A session's title from what the agent has for one, on one line. */
+export function sessionTitle(text: string | null | undefined): string {
+  const line = (text ?? "").trim().replace(/\s+/g, " ") || "Untitled session";
+  const chars = [...line];
+  return chars.length > MAX_TITLE ? `${chars.slice(0, MAX_TITLE - 1).join("").trim()}…` : line;
+}
+
+/** How a removal waits for an agent that is still ending; tests shorten it. */
+export const retry = { times: 10, ms: 500 };
+
+/** Why a session couldn't be deleted. */
+export interface Refusal {
+  error: string;
+  /** The agent still runs it, as in a tab that was only just closed. */
+  running?: boolean;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Deletes sessions, at most `size` at once, with a function that resolves to why each is still
+ * there, or null. Resolves to how many are gone, and why others aren't. Those still running are
+ * tried again for a while, and the others for as long as that gets some deleted, as one may
+ * have to go before another.
+ */
+export async function deleteInBatches(ids: string[], size: number, remove: (ids: string[]) => Promise<(Refusal | null)[]>) {
+  let pending = ids;
+  let error: string | null = null;
+  for (let attempt = 0; pending.length; attempt++) {
+    const failed: string[] = [];
+    let running = false;
+    for (let i = 0; i < pending.length; i += size) {
+      const batch = pending.slice(i, i + size);
+      (await remove(batch)).forEach((refusal, j) => {
+        if (!refusal) return;
+        failed.push(batch[j]);
+        running ||= !!refusal.running;
+        error = refusal.error;
+      });
+    }
+    const progress = failed.length < pending.length;
+    pending = failed;
+    if (!pending.length) break;
+    if (running && attempt < retry.times) await sleep(retry.ms);
+    else if (!progress) break;
+  }
+  return { removed: ids.length - pending.length, error: pending.length ? error : null };
+}
+
 /** Quotes a word for the shell. */
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -82,6 +134,13 @@ export function createAgent(spec: AgentSpec) {
     }
   }
 
+  /** Finds the agent; fails when it isn't there. */
+  async function locate(api: MatrixPluginAPI): Promise<string> {
+    const path = await find(api);
+    if (!path) throw new Error(`${name} isn't installed on ${api.workspace().where}.`);
+    return path;
+  }
+
   /**
    * Runs the agent with `args` in a new terminal, once it is found where the workspace is.
    * When it isn't there, it offers to install it, and the terminal installs it, then runs it.
@@ -117,6 +176,7 @@ export function createAgent(spec: AgentSpec) {
   return {
     ...spec,
     find,
+    locate,
     isTab,
 
     /** Forgets where the agent was found: on one connection, or on all. */
