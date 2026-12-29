@@ -9,6 +9,16 @@ A macOS code editor built with Wails 3: Go backend (`internal/`), React + TypeSc
 3. Commit, push and open a PR only when I ask.
 4. Merge only when I ask, and only after CI passes.
 
+## Editing files
+
+When the `matrix` MCP server's tools are available (`mcp__matrix__*` in Claude Code, where they may have to be loaded with ToolSearch first), use them for files in this repo instead of the built-in file tools or shell commands, so the editor shows each change at once:
+
+- Read and list: `read_file`, `list_directory`
+- Create and change: `create_file`, `create_directory`, `edit_file` for a part of a file, `write_file` for all of it
+- Move and delete: `move_path`, `delete_path` (it deletes for good, so check the target first)
+
+They only reach the workspace open in Matrix. Use the usual tools for files outside it, for searching, for `git` and for commands that write files themselves, such as `gofmt -w` or `cargo fmt`. When the matrix tools aren't available, use the usual tools for everything.
+
 ## Checks
 
 Run what CI runs (`.github/workflows/ci.yml`) before committing:
