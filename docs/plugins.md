@@ -6,9 +6,9 @@ button above the menu button at the bottom of the activity bar, or Matrix › Pl
 From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
 
-Some plugins are built into Matrix: **Claude Code**; **Codex**; **Go**, which runs `gopls`;
-and **TypeScript**, which runs TypeScript's language server for TypeScript and JavaScript. They
-can be disabled but not uninstalled.
+Some plugins are built into Matrix: **Claude Code**; **Codex**; **Devin**; **Go**, which runs
+`gopls`; and **TypeScript**, which runs TypeScript's language server for TypeScript and
+JavaScript. They can be disabled but not uninstalled.
 
 > A plugin runs inside Matrix with the same access as Matrix itself: your files, terminals
 > and SSH connections. Install only plugins you trust.
@@ -42,7 +42,7 @@ the files at its top, or a single folder that holds them.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `codex`, `go`, `typescript`). |
+| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `codex`, `devin`, `go`, `typescript`). |
 | `name` | yes | The name shown on the Plugins page. |
 | `version` | yes | Like `1.2.3`. A pre-release or build suffix (`1.2.3-beta.1`) is allowed. |
 | `main` | yes | The module to load, a `.js` or `.mjs` file inside the plugin's folder. |

@@ -91,6 +91,11 @@ var builtinPlugins = []plugins.Manifest{{
 	Description: "Runs OpenAI's Codex in a terminal, and lists the Codex sessions of the open folder in the sidebar to continue or remove them.",
 	Author:      "Matrix",
 }, {
+	ID:          "devin",
+	Name:        "Devin",
+	Description: "Runs Devin CLI in a terminal, and lists the Devin sessions of the open folder in the sidebar to continue or remove them.",
+	Author:      "Matrix",
+}, {
 	ID:          "go",
 	Name:        "Go",
 	Description: "Checks Go code as you type, with completion, hover, go to definition, formatting and the outline, using gopls where the folder is.",
