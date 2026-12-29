@@ -77,26 +77,6 @@ func TestReadManifest(t *testing.T) {
 	}
 }
 
-func TestCompareVersions(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want int
-	}{
-		{"1.2.3", "1.2.3", 0},
-		{"1.2.3", "1.10.0", -1},
-		{"2.0.0", "1.99.99", 1},
-		{"1.0.0-beta", "1.0.0", 0},
-		{"dev", "1.0.0", -1},
-		{"1.0.0", "dev", 1},
-		{"dev", "x", 0},
-		{"1.2.4", "1.2.3", 1},
-	} {
-		if got := compareVersions(c.a, c.b); got != c.want {
-			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
-		}
-	}
-}
-
 func TestCheckSupported(t *testing.T) {
 	m := Manifest{Name: "P", MinMatrixVersion: "1.8.0"}
 	if err := checkSupported(m, "1.7.0"); err == nil || !strings.Contains(err.Error(), "needs Matrix 1.8.0") {

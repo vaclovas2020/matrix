@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAutoSync, useGitRefresh } from "../git";
 import { LanguageStatus } from "../lsp/LanguageStatus";
+import { useMcpRefresh } from "../mcp";
 import { PluginButton } from "../plugins/PluginButton";
 import { useContributions } from "../plugins/registry";
 import { isLocal, setAutoSave, toggleTerminal, useApp } from "../store";
@@ -32,6 +33,7 @@ export function StatusBar() {
   const lost = !conn && !!root;
   useGitRefresh();
   useAutoSync();
+  useMcpRefresh();
   return (
     // Wide side padding keeps the first and last items clear of the window's rounded bottom corners on macOS.
     <div className={`flex h-[22px] shrink-0 items-center gap-3 px-5 text-[12px] text-white ${lost ? "bg-danger" : "bg-status"}`}>

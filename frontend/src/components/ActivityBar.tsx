@@ -1,9 +1,15 @@
 import { Application } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
 import { shownView, useContributions } from "../plugins/registry";
-import { ABOUT_KEY, CHANGELOG_KEY, PLUGINS_KEY, openPage, selectSidebarView, toggleSidebar, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, openPage, pageTitle, selectSidebarView, toggleSidebar, useApp, type Page } from "../store";
 import { checkForUpdates } from "../updates";
 import { Icon, type IconSpec } from "./ui";
+
+/** The app's pages that have a button of their own. */
+const pageButtons: { page: Page; icon: IconSpec }[] = [
+  { page: MCP_KEY, icon: "wrench" },
+  { page: PLUGINS_KEY, icon: "puzzle" },
+];
 
 /** The views that are always there; plugins add theirs after them. */
 const coreViews: { id: string; icon: IconSpec; title: string }[] = [
@@ -26,8 +32,8 @@ const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } 
 ];
 
 /**
- * Icon menu at the left edge: picks what the sidebar shows, hides it, opens the Plugins
- * page and the Matrix menu.
+ * Icon menu at the left edge: picks what the sidebar shows, hides it, opens the MCP
+ * Tools and Plugins pages and the Matrix menu.
  */
 export function ActivityBar() {
   const pluginViews = useContributions((s) => s.sidebarViews);
@@ -36,7 +42,7 @@ export function ActivityBar() {
     pluginViews,
   );
   const open = useApp((s) => s.sidebarOpen);
-  const pluginsShown = useApp((s) => s.active === PLUGINS_KEY);
+  const shown = useApp((s) => s.active);
   const button = "relative grid h-11 w-full place-items-center hover:text-fg";
   return (
     <nav className="flex w-11 shrink-0 flex-col border-r border-line bg-panel-2">
@@ -67,16 +73,19 @@ export function ActivityBar() {
       >
         <Icon name="sidebar" className="size-5" />
       </button>
-      <button
-        type="button"
-        title="Plugins"
-        aria-label="Plugins"
-        aria-current={pluginsShown ? "page" : undefined}
-        onClick={() => openPage(PLUGINS_KEY)}
-        className={`${button} ${pluginsShown ? "text-fg" : "text-fg-muted"}`}
-      >
-        <Icon name="puzzle" className="size-5" />
-      </button>
+      {pageButtons.map(({ page, icon }) => (
+        <button
+          key={page}
+          type="button"
+          title={pageTitle(page)}
+          aria-label={pageTitle(page)}
+          aria-current={shown === page ? "page" : undefined}
+          onClick={() => openPage(page)}
+          className={`${button} ${shown === page ? "text-fg" : "text-fg-muted"}`}
+        >
+          <Icon name={icon} className="size-5" />
+        </button>
+      ))}
       <AppMenu button={button} />
     </nav>
   );

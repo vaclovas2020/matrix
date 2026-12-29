@@ -27,6 +27,7 @@ import { useAboutInfo, versionLabel } from "../about";
 import { AboutView } from "./AboutView";
 import { BlankView, NewSessionOptions } from "./BlankView";
 import { ChangelogView } from "./ChangelogView";
+import { McpView } from "./McpView";
 import { PluginsView } from "./PluginsView";
 import { DiffView, diffTitle } from "./DiffView";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -123,6 +124,7 @@ export function EditorArea() {
         {activeDiff && <DiffView tab={activeDiff} />}
         {activePage === "about" && <AboutView />}
         {activePage === "changelog" && <ChangelogView />}
+        {activePage === "mcp" && <McpView />}
         {activePage === "plugins" && <PluginsView />}
         {activeBlank && <BlankView tabKey={activeBlank} />}
         {!activeFile && !activeTerm && !activeDiff && !activePage && !activeBlank && <EmptyState />}

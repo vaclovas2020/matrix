@@ -14,6 +14,7 @@ A macOS code editor for working on remote machines over SSH and on local files, 
 - **Plugins**: the puzzle button in the activity bar, or **Matrix → Plugins…**, lists the plugins, to enable, disable or uninstall them, and installs new ones from a `.zip` or folder, or from the marketplace at marketplace.matrixcode.app. Plugins can add sidebar views, buttons in the status bar and terminal panel, and options in a new tab. A plugin runs with Matrix's own access to your files, terminals and SSH connections, so install only ones you trust. See [docs/plugins.md](docs/plugins.md) to write one.
 - **Claude Code**, a plugin built into Matrix (it can be disabled, not uninstalled): the **Claude Code** button in the terminal panel opens a tab there and runs `claude`; the one in the status bar does the same in the main area. The Claude view in the sidebar lists the Claude Code sessions of the open folder, to continue or remove them.
 - **Codex** and **Devin**, plugins like the one for Claude Code, for OpenAI's Codex and Cognition's Devin CLI: they run `codex` and `devin`, and their views in the sidebar list the sessions of the open folder, to continue or remove them. Sessions of Devin Cloud aren't listed. Each of the three plugins offers to install its program where the folder is when it's missing.
+- **MCP Tools**: `matrix-cli`, an [MCP](https://modelcontextprotocol.io) server that comes with Matrix, gives coding agents tools to list, read, create, edit, move and delete files. The **MCP Tools** page (the wrench in the left bar) installs it in `~/.local/bin`, on this Mac or on the SSH host you are connected to (macOS, or Linux on x86-64 or ARM64), and adds it to Claude Code, Codex and Devin there. The tools only reach the folder the agent was started in, and never change what is in `.git`. Matrix shows the changes made with them within seconds; tabs with unsaved edits keep yours.
 - **Light and dark mode** follow the macOS appearance setting.
 - **Auto-update**: checks GitHub Releases at startup and every 6 hours. A newer version is downloaded and installed in the background; a **Restart to update** button then appears in the status bar (Matrix never restarts on its own). Use **Matrix → Check for Updates…** to check manually. Updates must be signed with the project's release key, or they are refused.
 
@@ -36,7 +37,7 @@ Download `Matrix-<version>.pkg` from [Releases](https://github.com/vaclovas2020/
 
 ## Development
 
-Requirements: Go 1.27.5+, Node 22.22+, 24.15+ or 26+, Wails 3 CLI (`wails3`).
+Requirements: Go 1.27.5+, Node 22.22+, 24.15+ or 26+, Wails 3 CLI (`wails3`), Rust through [rustup](https://rustup.rs) (for `matrix-cli`; `cli/rust-toolchain.toml` gets the targets it is built for).
 
 ```sh
 wails3 dev          # run with hot reload
@@ -48,6 +49,9 @@ cd frontend
 npx tsc --noEmit
 npm test            # Vitest; npm run test:watch reruns on changes
 npm run lint        # Oxlint
+cd ../cli
+cargo test
+cargo clippy --all-targets
 ```
 
 Frontend tests sit next to the code as `*.test.ts(x)`. They run in jsdom, and `frontend/src/test/setup.ts` replaces the Go backend with mocks.
@@ -99,9 +103,11 @@ internal/remotefs           file operations, over SFTP or on the local disk
 internal/git                git commands, over SSH or on this Mac
 internal/terminal           local PTY and remote SSH shells, output streamed as events
 internal/plugins            installed plugins, their settings, the marketplace, and serving their files
+internal/mcp                installing matrix-cli, adding it to agents, and noticing its changes
 internal/update             auto-update from signed GitHub Releases
 internal/testsshd           in-process SSH/SFTP server used by the tests
 cmd/updatesign              release signing key tool
+cli                         matrix-cli, the MCP server for coding agents (Rust)
 frontend/src                React UI (Tailwind CSS v4, Monaco, xterm.js, zustand)
 frontend/src/plugins        the plugin API and host, and the built-in plugins (Claude Code, Codex, Devin, Go, TypeScript)
 docs/plugins.md             how to write a plugin, and the marketplace's API

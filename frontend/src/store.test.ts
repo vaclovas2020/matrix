@@ -379,6 +379,50 @@ describe("syncOpenFiles", () => {
   });
 });
 
+describe("undoing back to the saved text", () => {
+  const path = "/repo/a.txt";
+  let edit: (dirty: boolean) => void;
+
+  beforeEach(async () => {
+    vi.mocked(FS.ReadFile).mockResolvedValue(content("second", { mtime: 1 }));
+    vi.mocked(buffers.snapshot).mockReturnValue({ content: "second", version: 7 });
+    await store.openFile(path);
+    edit = vi.mocked(buffers.create).mock.calls[0][2];
+    edit(true);
+    // Another program changes the file, which leaves the tab alone.
+    vi.mocked(FS.ReadFile).mockClear().mockResolvedValue(content("third", { mtime: 2 }));
+    await store.syncOpenFiles("/repo");
+  });
+
+  it("shows what the file has by now", async () => {
+    expect(FS.ReadFile).not.toHaveBeenCalled();
+    edit(false);
+    await vi.waitFor(() => expect(buffers.replaceContent).toHaveBeenCalledExactlyOnceWith(path, "third"));
+    expect(state().files).toMatchObject([{ path, mtime: 2, dirty: false }]);
+    // Only a tab that had unsaved edits is read again.
+    edit(false);
+    expect(FS.ReadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what is typed while the file is read", async () => {
+    let answer!: (fc: ReturnType<typeof content>) => void;
+    vi.mocked(FS.ReadFile).mockReturnValue(new Promise((resolve) => (answer = resolve)) as ReturnType<typeof FS.ReadFile>);
+    edit(false);
+    edit(true);
+    answer(content("third", { mtime: 2 }));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(buffers.replaceContent).not.toHaveBeenCalled();
+    // Saving still finds that the file changed.
+    expect(state().files).toMatchObject([{ path, mtime: 1, dirty: true }]);
+  });
+
+  it("closes the tab of a file that is gone", async () => {
+    vi.mocked(FS.ReadFile).mockRejectedValue(new Error("file does not exist"));
+    edit(false);
+    await vi.waitFor(() => expect(state().files).toEqual([]));
+  });
+});
+
 describe("workspace", () => {
   it("disconnecting closes files and remote terminals but keeps local ones", async () => {
     useApp.setState({

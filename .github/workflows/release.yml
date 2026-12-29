@@ -49,6 +49,12 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
+      # rustup is installed on the runner; cli/rust-toolchain.toml has it get the rest.
+      - name: Find Rust
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" --version
+
       - name: Read version from tag
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -85,6 +91,10 @@ jobs:
       - name: Test
         run: go test ./internal/...
 
+      - name: Test matrix-cli
+        working-directory: cli
+        run: cargo test --locked
+
       - name: Lint and test frontend
         working-directory: frontend
         run: |
@@ -96,6 +106,11 @@ jobs:
         run: |
           wails3 task darwin:package:universal VERSION="$VERSION"
           lipo -archs bin/matrix.app/Contents/MacOS/matrix
+          cd bin/matrix.app/Contents/Resources/matrix-cli
+          lipo matrix-cli-darwin -verify_arch arm64 x86_64
+          file matrix-cli-linux-x86_64 | grep 'ELF 64-bit.*x86-64.*static'
+          file matrix-cli-linux-aarch64 | grep 'ELF 64-bit.*aarch64.*static'
+          [ "$(./matrix-cli-darwin --version)" = "matrix-cli $(cat VERSION)" ]
 
       # A throwaway keychain, so the certificates never stay on the runner.
       - name: Import signing certificates

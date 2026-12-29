@@ -317,7 +317,12 @@ func writeFile(c backend, p string, data []byte, expectedMtime int64) (WriteResu
 		isLink = true
 	}
 	if !isLink {
-		if err := atomicWrite(c, p, data, st, exists); err == nil {
+		// A new file is readable by all, and one that is replaced keeps its mode.
+		mode := os.FileMode(0o644)
+		if exists {
+			mode = st.Mode().Perm()
+		}
+		if err := atomicWrite(c, p, data, mode, exists); err == nil {
 			return statResult(c, p)
 		}
 	}
@@ -335,7 +340,9 @@ func writeFile(c backend, p string, data []byte, expectedMtime int64) (WriteResu
 	return statResult(c, p)
 }
 
-func atomicWrite(c backend, p string, data []byte, st os.FileInfo, exists bool) error {
+// atomicWrite writes a file with the given mode, taking the place of the one at p if there is
+// one (exists).
+func atomicWrite(c backend, p string, data []byte, mode os.FileMode, exists bool) error {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	tmp := path.Join(path.Dir(p), "."+path.Base(p)+".matrix-"+hex.EncodeToString(b))
@@ -349,10 +356,6 @@ func atomicWrite(c backend, p string, data []byte, st os.FileInfo, exists bool) 
 		return e
 	}
 	// Set the mode before writing, so a private file's content is never readable by others.
-	mode := os.FileMode(0o644)
-	if exists {
-		mode = st.Mode().Perm()
-	}
 	if err := c.Chmod(tmp, mode); err != nil {
 		return cleanup(err)
 	}

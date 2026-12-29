@@ -71,12 +71,13 @@ export type TermPlace = "panel" | "editor";
 export const termKey = (id: string) => `term:${id}`;
 
 /** Tabs of the main area with one of the app's own pages. A page's name is its tab's key. */
-export type Page = "about" | "changelog" | "plugins";
+export type Page = "about" | "changelog" | "mcp" | "plugins";
 export const ABOUT_KEY: Page = "about";
 export const CHANGELOG_KEY: Page = "changelog";
+export const MCP_KEY: Page = "mcp";
 export const PLUGINS_KEY: Page = "plugins";
 
-const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes", plugins: "Plugins" };
+const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes", mcp: "MCP Tools", plugins: "Plugins" };
 
 /** Whether a tab's key is a page's. */
 export const isPage = (key: string | null): key is Page => !!key && key in pageTitles;
@@ -658,9 +659,12 @@ function tabFor(path: string, fc: FileContent): OpenFile {
 }
 
 function markDirty(path: string, dirty: boolean) {
+  const undone = !dirty && get().files.some((f) => f.path === path && f.dirty);
   set((s) => ({ files: s.files.map((f) => (f.path === path && f.dirty !== dirty ? { ...f, dirty } : f)) }));
   if (dirty) scheduleAutoSave(path);
   else cancelAutoSave(path);
+  // Changes others made to the file were left out while it had unsaved edits.
+  if (undone) void syncFiles([path]);
 }
 
 // ---------- auto-save ----------
@@ -806,12 +810,17 @@ export async function reloadFile(path: string) {
   }
 }
 
-/** Brings open editors under `dir` up to date after git changed files. Unsaved edits are kept. */
-export async function syncOpenFiles(dir: string) {
+/** Brings open editors under `dir` up to date after git or an agent changed files. Unsaved edits are kept. */
+export function syncOpenFiles(dir: string) {
+  return syncFiles(get().files.map((f) => f.path).filter((path) => isInside(path, dir)));
+}
+
+/** Brings the open editors of `paths` up to date with their files. Unsaved edits are kept. */
+async function syncFiles(paths: string[]) {
   const { conn } = get();
   if (!conn) return;
   const sameText = (a: string, b: string) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
-  const open = get().files.filter((f) => !f.dirty && isInside(f.path, dir));
+  const open = get().files.filter((f) => !f.dirty && paths.includes(f.path));
   await Promise.all(
     open.map(async (file) => {
       const { path } = file;
