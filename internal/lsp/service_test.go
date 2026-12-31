@@ -499,9 +499,12 @@ esac
 	return dir
 }
 
-// fakeDocker is fakeEngine for docker.
+// fakeDocker is fakeEngine for docker, with a podman that has no images. Containers are removed
+// from every engine there is, and a real podman, as on GitHub's Linux runners, would still be
+// writing its storage in HOME while the test removes that folder.
 func fakeDocker(t *testing.T, images ...string) string {
 	t.Helper()
+	fakeEngine(t, "podman")
 	return fakeEngine(t, "docker", images...)
 }
 
@@ -583,7 +586,7 @@ func TestKilledDockerServerIsRemoved(t *testing.T) {
 	if ev := r.exit(t); ev.Code == 0 {
 		t.Fatalf("exit %+v, want killed", ev)
 	}
-	if got := removed(t, dir, 1); got != "docker rm -f matrix-lsp-abc" {
+	if got := removed(t, dir, 2); got != "docker rm -f matrix-lsp-abc\npodman rm -f matrix-lsp-abc" {
 		t.Fatalf("removed %q", got)
 	}
 }
@@ -686,7 +689,7 @@ func TestRemoteDockerServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Stop("k")
-	if got := removed(t, dir, 1); got != "docker rm -f matrix-lsp-k" {
+	if got := removed(t, dir, 2); got != "docker rm -f matrix-lsp-k\npodman rm -f matrix-lsp-k" {
 		t.Fatalf("removed %q", got)
 	}
 }
