@@ -9,7 +9,7 @@ info:
   productName: "Matrix" # The name of the application
   productIdentifier: "com.vaclovas2020.matrix" # The unique product identifier
   description: "Code editor for local files and remote machines over SSH" # The application description
-  copyright: "(c) 2026 Vaclovas Lapinskis" # Copyright text
+  copyright: "(c) 2026-2027 Vaclovas Lapinskis" # Copyright text
   comments: "" # Comments
   version: "1.16.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
