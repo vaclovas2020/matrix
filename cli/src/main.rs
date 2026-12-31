@@ -1,4 +1,4 @@
-//! matrix-cli gives coding agents that run in a terminal (Claude Code, Codex, Devin) tools
+//! matrix-cli gives coding agents that run in a terminal (Claude Code, Codex, Devin, Grok) tools
 //! to change the files of the folder they work in, over MCP on standard input and output.
 //! Matrix installs it where the folder is: on this Mac or on an SSH host.
 
