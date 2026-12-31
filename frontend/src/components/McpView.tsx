@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MCP, McpAgentState, errMsg, type McpAgent, type McpAgentStatus, type McpStatus, type McpTool } from "../api";
+import { usePlugins } from "../plugins/host";
 import { isLocal, toast, useApp } from "../store";
 import { Button, Icon } from "./ui";
 
@@ -48,6 +49,7 @@ function Header({ where, children }: { where: string; children?: ReactNode }) {
 }
 
 function Machine({ connId, where }: { connId: string; where: string }) {
+  const plugins = usePlugins((s) => s.list);
   const [state, setState] = useState<{ status?: McpStatus; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // Changes when the agents are to be asked again.
@@ -90,6 +92,9 @@ function Machine({ connId, where }: { connId: string; where: string }) {
   };
 
   const status = state?.status;
+  // An agent has the id of its built-in plugin. Until the plugins are listed, all are shown.
+  const disabled = new Set((plugins ?? []).filter((p) => !p.enabled).map((p) => p.id));
+  const agents = (status?.agents ?? []).filter((a) => !disabled.has(a.id));
   return (
     <>
       <Header where={where}>
@@ -110,18 +115,22 @@ function Machine({ connId, where }: { connId: string; where: string }) {
             <Program status={status} busy={busy} onInstall={(done) => void install(done)} />
           </Section>
           <Section title="Agents">
-            <ul className="flex flex-col gap-2">
-              {(status.agents ?? []).map((a) => (
-                <AgentRow
-                  key={a.id}
-                  connId={connId}
-                  agent={a}
-                  installed={status.installed}
-                  round={round}
-                  onChanged={() => setRound((r) => r + 1)}
-                />
-              ))}
-            </ul>
+            {agents.length ? (
+              <ul className="flex flex-col gap-2">
+                {agents.map((a) => (
+                  <AgentRow
+                    key={a.id}
+                    connId={connId}
+                    agent={a}
+                    installed={status.installed}
+                    round={round}
+                    onChanged={() => setRound((r) => r + 1)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="text-fg-muted">No agents are enabled. Enable their plugins on the Plugins page.</p>
+            )}
           </Section>
           <Section title="Tools">
             {status.tools?.length ? (

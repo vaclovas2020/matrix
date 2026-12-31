@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP, McpAgentState, type McpAgentStatus, type McpStatus } from "../api";
+import { usePlugins } from "../plugins/host";
 import { useApp } from "../store";
 import { remote, target } from "../test/fixtures";
 import { McpView } from "./McpView";
@@ -36,6 +37,23 @@ const is = (state: McpAgentState, source = ""): McpAgentStatus => ({ state, sour
 const agentsAre = (now: Record<string, McpAgentStatus>) =>
   vi.mocked(MCP.AgentStatus).mockImplementation((async (_conn: string, id: string) => now[id]) as unknown as typeof MCP.AgentStatus);
 
+/** Lists the built-in plugins of agents, by id, as enabled or disabled. */
+const pluginsAre = (enabled: Record<string, boolean>) =>
+  usePlugins.setState({
+    list: Object.entries(enabled).map(([id, on]) => ({
+      id,
+      name: id,
+      version: "",
+      description: "",
+      author: "Matrix",
+      main: "",
+      minMatrixVersion: "",
+      builtin: true,
+      enabled: on,
+      error: "",
+    })),
+  });
+
 const missing = status({ installed: false, version: "", tools: [] });
 const button = (name: string) => screen.findByRole("button", { name });
 const row = (name: string) => screen.getByText(name, { selector: "span" }).closest("li")!;
@@ -43,6 +61,7 @@ const toastText = () => useApp.getState().toast?.text;
 
 beforeEach(() => {
   useApp.setState(useApp.getInitialState(), true);
+  usePlugins.setState(usePlugins.getInitialState(), true);
   vi.mocked(MCP.Status).mockResolvedValue(status());
   vi.mocked(MCP.AgentStatus).mockResolvedValue(is(McpAgentState.AgentAbsent));
 });
@@ -202,6 +221,28 @@ describe("agents", () => {
     expect(await screen.findByText("bad config")).toBeInTheDocument();
     expect(await screen.findByText(/another MCP server named matrix/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Add|Remove)/ })).not.toBeInTheDocument();
+  });
+
+  it("are neither listed nor asked while their plugins are disabled", async () => {
+    pluginsAre({ "claude-code": true, codex: false, devin: true });
+    render(<McpView />);
+    expect(await button("Add to Claude Code")).toBeInTheDocument();
+    expect(row("Devin")).toBeInTheDocument();
+    expect(screen.queryByText("Codex")).not.toBeInTheDocument();
+    expect(MCP.AgentStatus).not.toHaveBeenCalledWith("local", "codex");
+
+    act(() => pluginsAre({ "claude-code": false, codex: true, devin: true }));
+    expect(await button("Add to Codex")).toBeInTheDocument();
+    expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
+  });
+
+  it("are missed when all their plugins are disabled", async () => {
+    pluginsAre({ "claude-code": false, codex: false, devin: false });
+    render(<McpView />);
+    const agents = await screen.findByRole("region", { name: "Agents" });
+    expect(agents).toHaveTextContent("No agents are enabled. Enable their plugins on the Plugins page.");
+    expect(within(agents).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(MCP.AgentStatus).not.toHaveBeenCalled();
   });
 
   it("are asked again on Refresh", async () => {
