@@ -9,12 +9,21 @@ import codex from "./codex";
 import devin from "./devin";
 import go from "./go";
 import grok from "./grok";
+import resourceMonitor from "./resource-monitor";
 import typescript from "./typescript";
 import { removeContributions } from "./registry";
 import { PLUGINS_KEY, openPage, toast } from "../store";
 
 /** The plugins that are part of the app, by id; Go lists them as built-in. */
-export const builtins: Record<string, PluginModule> = { "claude-code": claudeCode, codex, devin, grok, go, typescript };
+export const builtins: Record<string, PluginModule> = {
+  "claude-code": claudeCode,
+  codex,
+  devin,
+  grok,
+  go,
+  typescript,
+  "resource-monitor": resourceMonitor,
+};
 
 /** Where a window loads an installed plugin's module from (see plugins.AssetPath in Go). */
 export const moduleURL = (p: Pick<Plugin, "id" | "main" | "version">) =>

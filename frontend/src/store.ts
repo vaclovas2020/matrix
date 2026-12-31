@@ -71,18 +71,29 @@ export type TermPlace = "panel" | "editor";
 export const termKey = (id: string) => `term:${id}`;
 
 /** Tabs of the main area with one of the app's own pages. A page's name is its tab's key. */
-export type Page = "about" | "changelog" | "mcp" | "plugins";
+type AppPage = "about" | "changelog" | "mcp" | "plugins";
+/** The key of a tab with a page a plugin added (see pageKey). */
+type PluginPage = `page:${string}`;
+export type Page = AppPage | PluginPage;
 export const ABOUT_KEY: Page = "about";
 export const CHANGELOG_KEY: Page = "changelog";
 export const MCP_KEY: Page = "mcp";
 export const PLUGINS_KEY: Page = "plugins";
 
-const pageTitles: Record<Page, string> = { about: "About Matrix", changelog: "Release Notes", mcp: "MCP Tools", plugins: "Plugins" };
+const pageTitles: Record<AppPage, string> = { about: "About Matrix", changelog: "Release Notes", mcp: "MCP Tools", plugins: "Plugins" };
 
-/** Whether a tab's key is a page's. */
-export const isPage = (key: string | null): key is Page => !!key && key in pageTitles;
+/** Key of the tab of a page a plugin added, by the page's id. */
+export const pageKey = (id: string): PluginPage => `page:${id}`;
 
-export const pageTitle = (page: Page) => pageTitles[page];
+const isPluginPage = (key: string): key is PluginPage => key.startsWith("page:");
+
+/** Whether a tab's key is a page's: one of the app's own, or one a plugin added. */
+export const isPage = (key: string | null): key is Page => !!key && (key in pageTitles || isPluginPage(key));
+
+/** The page a plugin added for a tab's key, if it is one and still there. */
+export const pluginPage = (key: string | null | undefined) => useContributions.getState().pages.find((p) => pageKey(p.id) === key);
+
+export const pageTitle = (page: Page) => (isPluginPage(page) ? (pluginPage(page)?.title ?? "") : pageTitles[page]);
 
 /** Key of a blank tab of the main area, which offers what to open in it. */
 const blankKey = (id: string) => `new:${id}`;
@@ -130,7 +141,7 @@ interface State {
    * shown there, a Page, or a blank tab's key.
    */
   active: string | null;
-  /** The app's own pages open in the main area, in the order they were opened. */
+  /** The app's own pages and those of plugins open in the main area, in the order they were opened. */
   pages: Page[];
   /** Keys of the blank tabs, in the order they were opened. */
   blanks: string[];
@@ -1055,7 +1066,7 @@ export function closeDiff(key: string) {
   });
 }
 
-// ---------- the app's pages ----------
+// ---------- pages of the app and of plugins ----------
 
 /** Shows a page's tab, opening it if it isn't open yet. */
 export function openPage(page: Page) {
@@ -1068,6 +1079,13 @@ export function closePage(page: Page) {
     return { pages, active: nextTab(mainTabs(s), mainTabs({ ...s, pages }), s.active) };
   });
 }
+
+// A page a plugin took away, as when the plugin is disabled, closes its tab.
+useContributions.subscribe((s, prev) => {
+  if (s.pages === prev.pages) return;
+  const there = new Set<Page>(s.pages.map((p) => pageKey(p.id)));
+  for (const page of get().pages) if (isPluginPage(page) && !there.has(page)) closePage(page);
+});
 
 // ---------- blank tabs ----------
 

@@ -1,14 +1,14 @@
 # Matrix plugins
 
 A plugin adds to Matrix: a view in the sidebar, buttons in the status bar or the terminal
-panel, options in a new tab, file types and language servers. Plugins are managed on the **Plugins** page (the puzzle
+panel, tabs with pages of its own, options in a new tab, file types and language servers. Plugins are managed on the **Plugins** page (the puzzle
 button above the menu button at the bottom of the activity bar, or Matrix › Plugins…).
 From there they can be enabled, disabled, uninstalled, installed from a file,
 or installed from the marketplace at `marketplace.matrixcode.app`.
 
 Some plugins are built into Matrix: **Claude Code**; **Codex**; **Devin**; **Grok**; **Go**, which runs
-`gopls`; and **TypeScript**, which runs TypeScript's language server for TypeScript and
-JavaScript. They can be disabled but not uninstalled.
+`gopls`; **TypeScript**, which runs TypeScript's language server for TypeScript and
+JavaScript; and **Resource Monitor**, which shows the CPU and memory in use. They can be disabled but not uninstalled.
 
 > A plugin runs inside Matrix with the same access as Matrix itself: your files, terminals
 > and SSH connections. Install only plugins you trust.
@@ -42,7 +42,7 @@ the files at its top, or a single folder that holds them.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `codex`, `devin`, `grok`, `go`, `typescript`). |
+| `id` | yes | Lowercase letters, digits and dashes, at most 64. It can't be the id of a built-in plugin (`claude-code`, `codex`, `devin`, `grok`, `go`, `typescript`, `resource-monitor`). |
 | `name` | yes | The name shown on the Plugins page. |
 | `version` | yes | Like `1.2.3`. A pre-release or build suffix (`1.2.3-beta.1`) is allowed. |
 | `main` | yes | The module to load, a `.js` or `.mjs` file inside the plugin's folder. |
@@ -113,7 +113,44 @@ api.terminalPanel.registerButton({ id, label, title, icon, iconClass, run });
 
 `title` (the tooltip) can be a string or a function of the workspace (see `useWorkspace`).
 `iconClass` holds classes for the icon, e.g. `"text-orange-400"`. The status bar leaves it
-out, because the bar has its own colour.
+out, because the bar has its own colour. In a window narrower than 1000 pixels it also leaves
+out the label of an item with an icon, so give the item a `title`.
+
+A button whose text changes, such as one with a number, can have `render` next to `label`: it
+returns a React node, which the button shows in place of the label. Return a component that
+uses hooks, so it renders again by itself:
+
+```js
+api.statusBar.registerItem({ id: "jobs", label: "Jobs", render: () => h(JobCount), run });
+```
+
+Matrix releases up to 1.15.0 don't know `render` and show the label.
+
+### Pages
+
+```js
+api.pages.register({
+  id: "graphs",           // unique among all plugins' pages
+  title: "Graphs",        // the tab's title
+  icon: "server",         // the tab's icon; a plain page's when left out
+  activityBar: true,      // adds a button for it to the bar at the left edge; none by default
+  render: () => h(Graphs),
+});
+api.pages.open("graphs");  // shows the page, opening its tab if it isn't open yet
+api.pages.close("graphs"); // closes its tab, if it is open
+```
+
+A page is a tab of the main area, next to the files. Registering one doesn't show it: call
+`open`, for example when a button is clicked, or set `activityBar` for a button that opens it,
+below the one that hides the sidebar. `render` returns a React node, shown while the
+tab is the current one, in an area that scrolls. What a component keeps in its own state is
+gone once another tab is shown, so keep outside it what should stay.
+
+`open` fails for a page the plugin hasn't registered. The tab closes when the plugin is
+disabled or updated, and isn't opened again when Matrix restarts. Matrix releases up to 1.15.0
+don't have `pages`; a plugin that also works without it can call `api.pages?.register(…)`.
+
+The built-in Resource Monitor plugin (`frontend/src/plugins/resource-monitor`) uses both.
 
 ### New sessions
 

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Application } from "@wailsio/runtime";
 import { beforeEach, expect, it, vi } from "vitest";
+import { contribute } from "../plugins/registry";
 import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, useApp } from "../store";
 import { withClaudeCode } from "../test/plugins";
 import { checkForUpdates } from "../updates";
@@ -87,6 +88,20 @@ it("opens the Plugins page, and shows when it is the active tab", async () => {
   expect(plugins).toHaveClass("text-fg");
   // It doesn't count as a sidebar view.
   expect(pressed()).toEqual(["Files"]);
+});
+
+it("opens the pages of plugins that ask for a button, below the sidebar's", async () => {
+  const page = (id: string, activityBar?: boolean) => contribute("pages", "p", { id, title: id, activityBar, render: () => null });
+  const offs = [page("Graphs", true), page("Hidden")];
+  render(<ActivityBar />);
+  const labels = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+  expect(labels().slice(-5)).toEqual(["Hide sidebar", "Graphs", "MCP Tools", "Plugins", "Menu"]);
+  const graphs = screen.getByRole("button", { name: "Graphs" });
+  await userEvent.click(graphs);
+  expect(useApp.getState()).toMatchObject({ pages: ["page:Graphs"], active: "page:Graphs" });
+  expect(graphs).toHaveAttribute("aria-current", "page");
+  act(() => offs.forEach((off) => off()));
+  expect(labels().slice(-4)).toEqual(["Hide sidebar", "MCP Tools", "Plugins", "Menu"]);
 });
 
 it("offers to restart once an update is ready", async () => {

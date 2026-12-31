@@ -1,6 +1,6 @@
 // What the running plugins added to the app: sidebar views, status-bar items, buttons of the
-// terminal panel and options for a new session. Components show what is registered here;
-// a plugin's additions go when it is disabled.
+// terminal panel, options for a new session and pages of the main area. Components show what
+// is registered here; a plugin's additions go when it is disabled.
 import type { ReactNode } from "react";
 import { create } from "zustand";
 
@@ -38,7 +38,22 @@ export interface ButtonContribution {
   icon?: IconSpec;
   /** Tailwind classes for the icon, e.g. its colour. */
   iconClass?: string;
+  /** What the button shows in place of the label, for text that changes, such as a number. */
+  render?: () => ReactNode;
   run: () => unknown;
+}
+
+/** A tab of the main area with a page of the plugin's own. */
+export interface PageContribution {
+  id: string;
+  /** The tab's title. */
+  title: string;
+  /** The tab's icon; a plain page's without one. */
+  icon?: IconSpec;
+  /** Whether the bar at the left edge has a button that opens the page, with its icon. */
+  activityBar?: boolean;
+  /** What the main area shows while the tab is the current one. */
+  render: () => ReactNode;
 }
 
 export interface SessionOptionContribution {
@@ -60,6 +75,7 @@ interface Contributions {
   statusItems: Owned<ButtonContribution>[];
   terminalButtons: Owned<ButtonContribution>[];
   sessionOptions: Owned<SessionOptionContribution>[];
+  pages: Owned<PageContribution>[];
 }
 
 export type ContributionKind = keyof Contributions;
@@ -69,6 +85,7 @@ export const useContributions = create<Contributions>(() => ({
   statusItems: [],
   terminalButtons: [],
   sessionOptions: [],
+  pages: [],
 }));
 
 /** The sidebar views that are always there, before those of plugins. */
@@ -96,6 +113,7 @@ export function removeContributions(plugin: string) {
     statusItems: s.statusItems.filter((c) => c.plugin !== plugin),
     terminalButtons: s.terminalButtons.filter((c) => c.plugin !== plugin),
     sessionOptions: s.sessionOptions.filter((c) => c.plugin !== plugin),
+    pages: s.pages.filter((c) => c.plugin !== plugin),
   }));
 }
 

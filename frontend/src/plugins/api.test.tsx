@@ -36,6 +36,30 @@ it("tracks what a plugin registers, and undoes each once", () => {
   expect([s.statusItems, s.terminalButtons, s.sessionOptions].flat()).toEqual([]);
 });
 
+it("opens and closes the plugin's own pages", () => {
+  const disposers: Disposer[] = [];
+  const api = createAPI("p", disposers);
+  const other = createAPI("q", []);
+  expect(() => api.pages.open("graphs")).toThrow('There is no page "graphs"');
+  api.pages.register({ id: "graphs", title: "Graphs", render: () => null });
+  expect(() => other.pages.register({ id: "graphs", title: "Mine", render: () => null })).toThrow("already uses");
+  expect(() => other.pages.open("graphs")).toThrow("There is no page");
+  expect(useApp.getState().pages).toEqual([]);
+
+  api.pages.open("graphs");
+  expect(useApp.getState()).toMatchObject({ pages: ["page:graphs"], active: "page:graphs" });
+  other.pages.close("graphs");
+  expect(useApp.getState().pages).toEqual(["page:graphs"]);
+  api.pages.close("graphs");
+  api.pages.close("graphs");
+  expect(useApp.getState()).toMatchObject({ pages: [], active: null });
+
+  // Its tab goes with the plugin.
+  api.pages.open("graphs");
+  for (const d of disposers) d();
+  expect(useApp.getState().pages).toEqual([]);
+});
+
 it("registers language servers, and takes them away with the plugin", () => {
   const disposers: Disposer[] = [];
   const api = createAPI("p", disposers);

@@ -898,6 +898,36 @@ describe("About Matrix", () => {
   });
 });
 
+describe("pages of plugins", () => {
+  const page = (id: string) => ({ id, title: id.toUpperCase(), render: () => null });
+
+  it("have titles of their own, and close as the app's do", () => {
+    const remove = contribute("pages", "p", page("graphs"));
+    const key = store.pageKey("graphs");
+    expect(store.isPage(key)).toBe(true);
+    expect(store.pageTitle(key)).toBe("GRAPHS");
+    store.openPage(store.ABOUT_KEY);
+    store.openPage(key);
+    expect(state()).toMatchObject({ pages: ["about", key], active: key });
+    store.closeActiveTab();
+    expect(state()).toMatchObject({ pages: ["about"], active: "about" });
+    remove();
+    expect(store.pageTitle(key)).toBe("");
+  });
+
+  it("close when the plugin takes them away, and leave the others", () => {
+    const remove = contribute("pages", "p", page("graphs"));
+    const removeOther = contribute("pages", "q", page("notes"));
+    store.openPage(store.ABOUT_KEY);
+    store.openPage(store.pageKey("notes"));
+    store.openPage(store.pageKey("graphs"));
+    remove();
+    expect(state()).toMatchObject({ pages: ["about", "page:notes"], active: "page:notes" });
+    removeOther();
+    expect(state()).toMatchObject({ pages: ["about"], active: "about" });
+  });
+});
+
 describe("blank tabs", () => {
   it("open after the other tabs, each a new one, only while a folder is open", () => {
     useApp.setState({ files: [openFileTab("/repo/x")], active: "/repo/x" });

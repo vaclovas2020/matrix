@@ -5,10 +5,13 @@ import * as React from "react";
 import { FS, Shell, type Entry, type ExecResult, type FileContent } from "../api";
 import { Button, Icon, IconButton, SectionHeader } from "../components/ui";
 import {
+  closePage,
   closeTerminal,
   confirmDialog,
   defaultTermKind,
   newTerminal,
+  openPage,
+  pageKey,
   remoteConn,
   showTerminal,
   toast,
@@ -20,7 +23,15 @@ import {
 import type { ServerSpec } from "../lsp/client";
 import { registerServer } from "../lsp/servers";
 import { registerLanguage, type LanguageSpec } from "./languages";
-import { contribute, type ButtonContribution, type SessionOptionContribution, type SidebarViewContribution, type Workspace } from "./registry";
+import {
+  contribute,
+  useContributions,
+  type ButtonContribution,
+  type PageContribution,
+  type SessionOptionContribution,
+  type SidebarViewContribution,
+  type Workspace,
+} from "./registry";
 
 /** Takes away what a register* call added. */
 export type Disposer = () => void;
@@ -71,6 +82,15 @@ export interface MatrixPluginAPI {
   statusBar: { registerItem(item: ButtonContribution): Disposer };
   terminalPanel: { registerButton(button: ButtonContribution): Disposer };
   sessions: { registerOption(option: SessionOptionContribution): Disposer };
+  /** Tabs of the main area with pages of the plugin's own. */
+  pages: {
+    /** Adds a page. It shows once it is opened; its tab closes when the page is taken away. */
+    register(page: PageContribution): Disposer;
+    /** Shows a page this plugin registered, opening its tab if it isn't open yet. */
+    open(id: string): void;
+    /** Closes a page's tab, if it is open. */
+    close(id: string): void;
+  };
   languages: {
     /** Puts files in a language, by extension or name (see docs/plugins.md). */
     register(language: LanguageSpec): Disposer;
@@ -132,6 +152,7 @@ export function createAPI(pluginId: string, disposers: Disposer[]): MatrixPlugin
     disposers.push(once);
     return once;
   };
+  const ownsPage = (id: string) => useContributions.getState().pages.some((p) => p.id === id && p.plugin === pluginId);
   return {
     apiVersion: 1,
     pluginId,
@@ -144,6 +165,16 @@ export function createAPI(pluginId: string, disposers: Disposer[]): MatrixPlugin
     statusBar: { registerItem: (i) => track(contribute("statusItems", pluginId, i)) },
     terminalPanel: { registerButton: (b) => track(contribute("terminalButtons", pluginId, b)) },
     sessions: { registerOption: (o) => track(contribute("sessionOptions", pluginId, o)) },
+    pages: {
+      register: (p) => track(contribute("pages", pluginId, p)),
+      open: (id) => {
+        if (!ownsPage(id)) throw new Error(`There is no page "${id}"`);
+        openPage(pageKey(id));
+      },
+      close: (id) => {
+        if (ownsPage(id)) closePage(pageKey(id));
+      },
+    },
     languages: {
       register: (language) => track(registerLanguage(language)),
       registerServer: (server) => track(registerServer(pluginId, server)),

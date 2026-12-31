@@ -32,9 +32,10 @@ it("takes away everything a plugin added", () => {
   contribute("terminalButtons", "a", { id: "t", label: "T", run: () => {} });
   contribute("sessionOptions", "a", { id: "o", label: "O", run: () => {} });
   contribute("sessionOptions", "b", { id: "kept", label: "K", run: () => {} });
+  contribute("pages", "a", { id: "p", title: "P", render: () => null });
   removeContributions("a");
   const s = useContributions.getState();
-  expect([s.sidebarViews, s.statusItems, s.terminalButtons].flat()).toEqual([]);
+  expect([s.sidebarViews, s.statusItems, s.terminalButtons, s.pages].flat()).toEqual([]);
   expect(s.sessionOptions.map((o) => o.id)).toEqual(["kept"]);
 });
 
