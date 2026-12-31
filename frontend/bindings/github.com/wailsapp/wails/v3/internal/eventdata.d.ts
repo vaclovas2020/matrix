@@ -13,6 +13,9 @@ import type * as lsp$0 from "../../../../vaclovas2020/matrix/internal/lsp/models
 import type * as remotefs$0 from "../../../../vaclovas2020/matrix/internal/remotefs/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as resources$0 from "../../../../vaclovas2020/matrix/internal/resources/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as sshconn$0 from "../../../../vaclovas2020/matrix/internal/sshconn/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -43,6 +46,7 @@ declare module "@wailsio/runtime" {
             "menu:undo": string;
             "plugins:changed": string;
             "plugins:updated": string[] | null;
+            "resources:usage": resources$0.Usage;
             "ssh:disconnected": string;
             "ssh:hostkey": sshconn$0.HostKeyPrompt;
             "term:data": terminal$0.DataEvent;

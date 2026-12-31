@@ -2,20 +2,20 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import plugin from ".";
-import { Shell } from "../../api";
+import { Resources, type ResourceSample as Sample, type ResourceUsage } from "../../api";
 import { ActivityBar } from "../../components/ActivityBar";
 import { StatusBar } from "../../components/Chrome";
 import { useApp } from "../../store";
 import { remote, target } from "../../test/fixtures";
-import { linux, mac } from "../../test/resources";
+import { linuxUsage, macUsage } from "../../test/resources";
 import { createAPI, type Disposer } from "../api";
 import { removeContributions, useContributions } from "../registry";
 import { runs } from "./UsageChart";
-import { INTERVAL_MS, useMonitor, type Sample } from "./monitor";
+import { INTERVAL_MS, useMonitor } from "./monitor";
 
 vi.mock("../../terminals");
 
-const says = (stdout: string) => vi.mocked(Shell.Run).mockResolvedValue({ code: 0, stdout, stderr: "" });
+const says = (usage: ResourceUsage) => vi.mocked(Resources.Read).mockResolvedValue(usage);
 let stop: Disposer = () => {};
 
 /** Disables the plugin, as host.ts does. */
@@ -38,7 +38,7 @@ function Page() {
 const sample = (time: number, over: Partial<Sample> = {}): Sample => ({ time, cpu: 10, cores: 4, load: [1, 2, 3], memUsed: 2 * 1024 ** 3, memTotal: 8 * 1024 ** 3, ...over });
 
 beforeEach(() => {
-  says(mac());
+  says(macUsage());
   useApp.setState(useApp.getInitialState(), true);
 });
 
@@ -71,7 +71,7 @@ it("has a button in the bar at the left edge", async () => {
 });
 
 it("shows a dash once the host is gone", async () => {
-  says(linux);
+  says(linuxUsage());
   useApp.setState({ conn: remote, target, root: "/repo" });
   await start();
   render(

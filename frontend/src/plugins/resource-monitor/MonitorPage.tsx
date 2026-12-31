@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import type { ResourceSample } from "../../api";
 import type { MatrixPluginAPI } from "../api";
 import { UsageChart } from "./UsageChart";
-import { latest, useMonitor, type Sample } from "./monitor";
+import { latest, useMonitor } from "./monitor";
 import { formatMemory, formatPercent, formatUsed, memPercent } from "./sample";
 
 /** The Resource Monitor tab: graphs of the CPU and memory in use, and the numbers behind them. */
@@ -43,7 +44,7 @@ export function MonitorPage({ api }: { api: MatrixPluginAPI }) {
   );
 }
 
-const cpu = (s: Sample) => s.cpu;
+const cpu = (s: ResourceSample) => s.cpu;
 
 /** A graph below its name and the value now, a dash without one. */
 function Usage({ name, now, detail, children }: { name: string; now?: string; detail?: string; children: ReactNode }) {

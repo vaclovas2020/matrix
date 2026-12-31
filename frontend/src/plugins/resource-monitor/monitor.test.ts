@@ -1,21 +1,32 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Shell, type ExecResult } from "../../api";
+import { Resources, type ResourceUsage } from "../../api";
 import { useApp } from "../../store";
 import { remote, target } from "../../test/fixtures";
-import { linux, mac } from "../../test/resources";
+import { linuxUsage, macSample, macUsage } from "../../test/resources";
+import { emit } from "../../test/wails-runtime";
 import { createAPI } from "../api";
-import { INTERVAL_MS, RANGE_MS, RETRY_MS, latest, startMonitor, useMonitor } from "./monitor";
-import { SCRIPT } from "./sample";
+import { INTERVAL_MS, RETRY_MS, latest, startMonitor, useMonitor } from "./monitor";
 
 vi.mock("../../terminals");
 
 const local = { ...remote, id: "local", label: "This Mac" };
-const says = (stdout: string): ExecResult => ({ code: 0, stdout, stderr: "" });
-const run = vi.mocked(Shell.Run);
+const read = vi.mocked(Resources.Read);
 const state = () => useMonitor.getState();
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 /** The machines asked so far. */
-const asked = () => run.mock.calls.map(([machine]) => machine);
+const asked = () => read.mock.calls.map(([machine]) => machine);
+
+/** Leaves the next reading open; returns what ends it. */
+function pending() {
+  let resolve!: (u: ResourceUsage) => void;
+  let reject!: (e: Error) => void;
+  const answer = new Promise<ResourceUsage>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  read.mockReturnValueOnce(answer as ReturnType<typeof Resources.Read>);
+  return { resolve, reject };
+}
 
 let stop = () => {};
 
@@ -27,7 +38,7 @@ async function start() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  run.mockReset().mockResolvedValue(says(mac()));
+  read.mockReset().mockResolvedValue(macUsage());
   useApp.setState(useApp.getInitialState(), true);
 });
 
@@ -37,40 +48,68 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("asks this Mac with nothing open, again and again", async () => {
+it("asks for this Mac with nothing open, again and again", async () => {
   await start();
-  expect(run).toHaveBeenCalledExactlyOnceWith("local", { command: "sh", args: ["-c", SCRIPT], dir: "", stdin: "", timeoutMs: 10_000 });
-  expect(state()).toMatchObject({ machine: "local", error: null, samples: [{ cpu: 4, cores: 12, time: Date.now() }] });
+  expect(asked()).toEqual(["local"]);
+  expect(state()).toEqual({ machine: "local", error: null, samples: [macSample()] });
+  read.mockResolvedValue(macUsage(macSample(), macSample({ time: 5000, cpu: 9 })));
   await pass(INTERVAL_MS);
-  expect(run).toHaveBeenCalledTimes(2);
-  expect(state().samples).toHaveLength(2);
+  expect(asked()).toEqual(["local", "local"]);
+  expect(latest(state())).toMatchObject({ time: 5000, cpu: 9 });
   // Opening a folder here changes nothing about the machine.
   useApp.setState({ conn: local, root: "/src" });
   expect(state().samples).toHaveLength(2);
 });
 
-it("waits for an answer before it asks again", async () => {
-  let answer!: (r: ExecResult) => void;
-  run.mockReturnValueOnce(new Promise<ExecResult>((resolve) => (answer = resolve)) as ReturnType<typeof Shell.Run>);
+it("takes the readings other windows ask for, and asks for the next when they do", async () => {
   await start();
-  await pass(3 * INTERVAL_MS);
-  expect(run).toHaveBeenCalledOnce();
-  answer(says(mac()));
-  await pass(INTERVAL_MS);
-  expect(run).toHaveBeenCalledTimes(2);
+  await pass(INTERVAL_MS - 1);
+  await emit("resources:usage", macUsage(macSample(), macSample({ time: 5000, cpu: 50 })));
+  expect(latest(state())).toMatchObject({ cpu: 50 });
+  await pass(INTERVAL_MS - 1);
+  expect(read).toHaveBeenCalledOnce();
+  await pass(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  // Another window's machine is none of this one's business.
+  await emit("resources:usage", linuxUsage());
+  expect(latest(state())).toMatchObject({ cores: 12 });
 });
 
-it("asks the SSH host once connected, and drops this Mac's readings", async () => {
-  let late!: (r: ExecResult) => void;
+it("knows the host by its name, as each window has its own connection to it", async () => {
+  useApp.setState({ conn: remote, target, root: "/repo" });
+  const first = pending();
   await start();
-  run.mockReturnValueOnce(new Promise<ExecResult>((resolve) => (late = resolve)) as ReturnType<typeof Shell.Run>);
+  // Not known yet, so this might be another machine.
+  await emit("resources:usage", linuxUsage());
+  expect(state().samples).toEqual([]);
+  first.resolve(linuxUsage());
+  await pass(0);
+  expect(asked()).toEqual(["c1"]);
+  await emit("resources:usage", linuxUsage({ samples: [macSample({ cores: 2, cpu: 77 })] }));
+  expect(latest(state())).toMatchObject({ cpu: 77 });
+});
+
+it("waits for an answer before it asks again", async () => {
+  const first = pending();
+  await start();
+  await pass(3 * INTERVAL_MS);
+  expect(read).toHaveBeenCalledOnce();
+  first.resolve(macUsage());
   await pass(INTERVAL_MS);
-  run.mockResolvedValue(says(linux));
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("asks for the SSH host once connected, and drops this Mac's readings", async () => {
+  await start();
+  const late = pending();
+  await pass(INTERVAL_MS);
+  read.mockResolvedValue(linuxUsage());
   useApp.setState({ conn: remote, target, root: null });
   expect(state()).toMatchObject({ machine: "c1", samples: [] });
   await pass(0);
   // This Mac's answer comes after the host's.
-  late(says(mac()));
+  late.resolve(macUsage());
+  await emit("resources:usage", macUsage());
   await pass(0);
   expect(state().samples.map((s) => s.cores)).toEqual([2]);
   await pass(INTERVAL_MS);
@@ -78,81 +117,81 @@ it("asks the SSH host once connected, and drops this Mac's readings", async () =
 });
 
 it("also drops an error of the machine before", async () => {
-  let fail!: (e: Error) => void;
-  run.mockReturnValueOnce(new Promise<ExecResult>((_, reject) => (fail = reject)) as ReturnType<typeof Shell.Run>);
+  const late = pending();
   await start();
+  read.mockResolvedValue(linuxUsage());
   useApp.setState({ conn: remote, target, root: "/repo" });
   await pass(0);
-  fail(new Error("late"));
+  late.reject(new Error("late"));
   await pass(0);
   expect(state()).toMatchObject({ machine: "c1", error: null });
 });
 
-it("asks nobody after the connection dropped, until it is back", async () => {
+it("asks for nothing after the connection dropped, until it is back", async () => {
+  read.mockResolvedValue(linuxUsage());
   useApp.setState({ conn: remote, target, root: "/repo" });
   await start();
   useApp.setState({ conn: null });
+  // Another window may still be connected to the host.
+  await emit("resources:usage", linuxUsage());
   expect(state()).toEqual({ machine: null, samples: [], error: null });
   expect(latest(state())).toBeUndefined();
   await pass(10 * INTERVAL_MS);
-  expect(run).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
   useApp.setState({ conn: { ...remote, id: "c2" } });
   await pass(0);
   expect(asked()).toEqual(["c1", "c2"]);
 });
 
-it("keeps the last 5 minutes", async () => {
-  await start();
-  const first = state().samples[0];
-  await pass(RANGE_MS + 5 * INTERVAL_MS);
-  const { samples } = state();
-  expect(samples).not.toContain(first);
-  expect(samples[samples.length - 1].time - samples[0].time).toBeLessThan(RANGE_MS);
-  expect(samples).toHaveLength(RANGE_MS / INTERVAL_MS);
-});
-
-it("waits while the window is hidden", async () => {
+it("doesn't ask while the window is hidden", async () => {
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   await start();
   await pass(5 * INTERVAL_MS);
   document.dispatchEvent(new Event("visibilitychange"));
-  expect(run).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
   hidden.mockReturnValue(false);
   document.dispatchEvent(new Event("visibilitychange"));
   await pass(0);
-  expect(run).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
   // Shown again while it is asking already.
   document.dispatchEvent(new Event("visibilitychange"));
   await pass(0);
-  expect(run).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
+  // Hidden again, it still takes what others ask for.
+  hidden.mockReturnValue(true);
+  await emit("resources:usage", macUsage(macSample({ cpu: 60 })));
+  await pass(5 * INTERVAL_MS);
+  expect(latest(state())).toMatchObject({ cpu: 60 });
+  expect(read).toHaveBeenCalledOnce();
 });
 
 it("says why a reading failed, and tries again later", async () => {
   await start();
-  run.mockRejectedValueOnce(new Error("sh took too long and was stopped"));
+  read.mockRejectedValueOnce(new Error("sh took too long and was stopped"));
   await pass(INTERVAL_MS);
   expect(state()).toMatchObject({ error: "sh took too long and was stopped", samples: [{ cpu: 4 }] });
   expect(latest(state())).toBeUndefined();
   await pass(RETRY_MS - 1);
-  expect(run).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(2);
   await pass(1);
   expect(state().error).toBeNull();
   expect(latest(state())).toMatchObject({ cpu: 4 });
 });
 
-it("gives up on a system it doesn't know", async () => {
-  run.mockResolvedValue(says("system FreeBSD\n"));
+it("gives up on a system that can't be read", async () => {
+  read.mockResolvedValue({ machine: "local", samples: null, unsupported: "Not on FreeBSD." });
   await start();
-  expect(state().error).toContain("not on FreeBSD");
+  expect(state()).toMatchObject({ error: "Not on FreeBSD.", samples: [] });
   await pass(10 * RETRY_MS);
-  expect(run).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
 });
 
 it("stops with the plugin", async () => {
   await start();
   stop();
+  await emit("resources:usage", macUsage());
   expect(state()).toEqual({ machine: null, samples: [], error: null });
   useApp.setState({ conn: remote, target, root: "/repo" });
   await pass(10 * INTERVAL_MS);
-  expect(run).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
 });

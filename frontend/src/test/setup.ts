@@ -15,6 +15,7 @@ vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/mcp");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/menu");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/plugins");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/remotefs");
+vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/resources");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/shell");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/sshconn");
 vi.mock("../../bindings/github.com/vaclovas2020/matrix/internal/terminal");

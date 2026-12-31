@@ -1,29 +1,23 @@
-// Asks the workspace's machine every few seconds how busy it is, and keeps the last minutes.
+// Has the workspace's machine read every few seconds, and keeps its readings of the last
+// minutes. Go reads each machine once for all windows, so they show the same.
+import { Events } from "@wailsio/runtime";
 import { create } from "zustand";
-import { Shell, errMsg } from "../../api";
+import { AppEvents, Resources, errMsg, type ResourceSample, type ResourceUsage } from "../../api";
 import { useApp } from "../../store";
 import type { MatrixPluginAPI } from "../api";
-import { SCRIPT, UnsupportedSystem, parseReading, type Reading } from "./sample";
 
-/** The time between the end of one reading and the start of the next. Each takes a second itself. */
+/** The time between getting one reading and asking for the next. Each takes a second itself. */
 export const INTERVAL_MS = 3000;
 /** The same after a reading that failed. */
 export const RETRY_MS = 15_000;
-/** How long the machine may take to answer. */
-const TIMEOUT_MS = 10_000;
-/** How far back the readings go. */
+/** How far back the readings go (see keepFor in Go). */
 export const RANGE_MS = 5 * 60_000;
-
-export interface Sample extends Reading {
-  /** When it was read, in milliseconds. */
-  time: number;
-}
 
 interface MonitorState {
   /** The connection of the machine that is asked, "local" for this Mac; null while disconnected. */
   machine: string | null;
   /** Oldest first. */
-  samples: Sample[];
+  samples: ResourceSample[];
   /** Why the last reading failed, or null. */
   error: string | null;
 }
@@ -31,7 +25,7 @@ interface MonitorState {
 export const useMonitor = create<MonitorState>(() => ({ machine: null, samples: [], error: null }));
 
 /** The last reading; none when the machine can't be read now. */
-export const latest = (s: MonitorState): Sample | undefined => (s.error ? undefined : s.samples[s.samples.length - 1]);
+export const latest = (s: MonitorState): ResourceSample | undefined => (s.error ? undefined : s.samples[s.samples.length - 1]);
 
 /**
  * The machine to ask: the workspace's, or this Mac with nothing open. None after a connection
@@ -42,38 +36,55 @@ function machineOf(api: MatrixPluginAPI): string | null {
   return connId ?? (root === null ? "local" : null);
 }
 
-/** Starts asking; returns what stops it. A hidden window waits until it shows again. */
+/**
+ * Starts asking; returns what stops it. A hidden window doesn't ask until it shows again, but
+ * takes the readings other windows ask for.
+ */
 export function startMonitor(api: MatrixPluginAPI): () => void {
   let timer: number | undefined;
   let waiting = false;
   /** Changes with the machine, so an answer of the one before is dropped. */
   let turn = 0;
+  /** What Go calls the machine: the same in every window, unlike the connection. */
+  let name: string | null = null;
 
-  const tick = async (mine: number, machine: string) => {
+  const tick = async (machine: string) => {
     waiting = document.hidden;
     if (waiting) return;
-    let delay: number | null = INTERVAL_MS;
+    const mine = turn;
     try {
-      const { stdout } = await Shell.Run(machine, { command: "sh", args: ["-c", SCRIPT], dir: "", stdin: "", timeoutMs: TIMEOUT_MS });
+      const usage = await Resources.Read(machine);
       if (mine !== turn) return;
-      const time = Date.now();
-      const sample = { ...parseReading(stdout), time };
-      useMonitor.setState((s) => ({ samples: [...s.samples.filter((o) => o.time > time - RANGE_MS), sample], error: null }));
+      name = usage.machine;
+      // Another system won't become one that can be read, so this doesn't ask again.
+      if (usage.unsupported) useMonitor.setState({ error: usage.unsupported });
+      else take(usage);
     } catch (e) {
       if (mine !== turn) return;
       useMonitor.setState({ error: errMsg(e) });
-      // Another system won't become one that can be asked.
-      delay = e instanceof UnsupportedSystem ? null : RETRY_MS;
+      next(RETRY_MS);
     }
-    if (delay !== null) timer = window.setTimeout(() => void tick(mine, machine), delay);
+  };
+
+  const next = (delay: number) => {
+    const { machine } = useMonitor.getState();
+    window.clearTimeout(timer);
+    if (machine !== null) timer = window.setTimeout(() => void tick(machine), delay);
+  };
+
+  /** Shows the readings, whichever window asked for them. All windows then ask for the next at one time. */
+  const take = (usage: ResourceUsage) => {
+    useMonitor.setState({ samples: usage.samples ?? [], error: null });
+    next(INTERVAL_MS);
   };
 
   const begin = (machine: string | null) => {
     window.clearTimeout(timer);
     turn++;
     waiting = false;
+    name = null;
     useMonitor.setState({ machine, samples: [], error: null });
-    if (machine !== null) void tick(turn, machine);
+    if (machine !== null) void tick(machine);
   };
 
   const follow = () => {
@@ -82,13 +93,17 @@ export function startMonitor(api: MatrixPluginAPI): () => void {
   };
   const onVisible = () => {
     const { machine } = useMonitor.getState();
-    if (waiting && !document.hidden && machine !== null) void tick(turn, machine);
+    if (waiting && !document.hidden && machine !== null) void tick(machine);
   };
 
   begin(machineOf(api));
+  const offUsage = Events.On(AppEvents.ResourcesUsage, (ev) => {
+    if (ev.data.machine === name) take(ev.data);
+  });
   const unsubscribe = useApp.subscribe(follow);
   document.addEventListener("visibilitychange", onVisible);
   return () => {
+    offUsage();
     unsubscribe();
     document.removeEventListener("visibilitychange", onVisible);
     begin(null);

@@ -11,6 +11,7 @@ import (
 	"github.com/vaclovas2020/matrix/internal/menu"
 	"github.com/vaclovas2020/matrix/internal/plugins"
 	"github.com/vaclovas2020/matrix/internal/remotefs"
+	"github.com/vaclovas2020/matrix/internal/resources"
 	"github.com/vaclovas2020/matrix/internal/shell"
 	"github.com/vaclovas2020/matrix/internal/sshconn"
 	"github.com/vaclovas2020/matrix/internal/terminal"
@@ -151,6 +152,7 @@ func main() {
 			application.NewService(servers),
 			application.NewService(commands),
 			application.NewService(mcp.NewService(reg, commands)),
+			application.NewService(resources.NewService(reg, commands)),
 			application.NewService(updates),
 			application.NewService(windows),
 			application.NewService(menus),

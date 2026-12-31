@@ -26,6 +26,8 @@ export { Service as Plugins } from "../bindings/github.com/vaclovas2020/matrix/i
 export type { Candidate as PluginCandidate, Listing as PluginListing, Plugin } from "../bindings/github.com/vaclovas2020/matrix/internal/plugins";
 export { AgentState as McpAgentState, Service as MCP } from "../bindings/github.com/vaclovas2020/matrix/internal/mcp";
 export type { Agent as McpAgent, AgentStatus as McpAgentStatus, Status as McpStatus, Tool as McpTool } from "../bindings/github.com/vaclovas2020/matrix/internal/mcp";
+export { Service as Resources } from "../bindings/github.com/vaclovas2020/matrix/internal/resources";
+export type { Sample as ResourceSample, Usage as ResourceUsage } from "../bindings/github.com/vaclovas2020/matrix/internal/resources";
 export * as AppEvents from "../bindings/events";
 
 /** Extracts a readable message from a rejected Wails call. */
