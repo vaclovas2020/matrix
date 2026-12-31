@@ -75,7 +75,15 @@ export function StatusBar() {
         {autoSave ? "Auto Save: On" : "Auto Save: Off"}
       </button>
       {items.map((item) => (
-        <PluginButton key={item.id} item={item} className="flex items-center gap-1 hover:opacity-80" iconClass="size-3.5" plainIcon />
+        // In a narrow window the icons stand for the labels, or the bar's text would wrap.
+        <PluginButton
+          key={item.id}
+          item={item}
+          className="flex items-center gap-1 hover:opacity-80"
+          iconClass="size-3.5"
+          labelClass="max-[1000px]:sr-only"
+          plainIcon
+        />
       ))}
       <button className="flex items-center gap-1 hover:opacity-80" onClick={() => toggleTerminal()} title="Toggle terminal (⌃`)">
         <Icon name="terminal" className="size-3.5" />

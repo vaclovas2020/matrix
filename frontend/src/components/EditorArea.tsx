@@ -14,7 +14,9 @@ import {
   moveTerminal,
   openBlank,
   openInMain,
+  pageKey,
   pageTitle,
+  pluginPage,
   setMarkdownPreview,
   termKey,
   useApp,
@@ -24,6 +26,7 @@ import {
 } from "../store";
 import { monacoTheme, useSystemDark } from "../theme";
 import { useAboutInfo, versionLabel } from "../about";
+import { useContributions } from "../plugins/registry";
 import { AboutView } from "./AboutView";
 import { BlankView, NewSessionOptions } from "./BlankView";
 import { ChangelogView } from "./ChangelogView";
@@ -47,6 +50,7 @@ export function EditorArea() {
   const activeDiff = diffs.find((d) => d.key === active);
   const pages = useApp((s) => s.pages);
   const activePage = pages.find((p) => p === active);
+  const activePluginPage = useContributions((s) => s.pages.find((p) => pageKey(p.id) === activePage));
   const blanks = useApp((s) => s.blanks);
   const activeBlank = blanks.find((k) => k === active);
   const workspace = useApp(hasWorkspace);
@@ -126,6 +130,11 @@ export function EditorArea() {
         {activePage === "changelog" && <ChangelogView />}
         {activePage === "mcp" && <McpView />}
         {activePage === "plugins" && <PluginsView />}
+        {activePluginPage && (
+          <div key={activePluginPage.id} className="absolute inset-0 overflow-auto bg-app">
+            {activePluginPage.render()}
+          </div>
+        )}
         {activeBlank && <BlankView tabKey={activeBlank} />}
         {!activeFile && !activeTerm && !activeDiff && !activePage && !activeBlank && <EmptyState />}
         {terms.map((t) => (
@@ -189,8 +198,9 @@ function PreviewToggle({ previewing }: { previewing: boolean }) {
   );
 }
 
-/** Tab of one of the app's pages, such as About Matrix. */
+/** Tab of one of the app's pages, such as About Matrix, or of a page a plugin added. */
 function PageTabButton({ page, active }: { page: Page; active: boolean }) {
+  const icon = pluginPage(page)?.icon ?? "fileInfo";
   return (
     <div
       onClick={() => useApp.setState({ active: page })}
@@ -199,7 +209,7 @@ function PageTabButton({ page, active }: { page: Page; active: boolean }) {
         active ? "bg-app text-fg" : "text-fg-muted hover:bg-hover"
       }`}
     >
-      <Icon name="fileInfo" data-icon="fileInfo" className="size-3.5" />
+      <Icon name={icon} data-icon={icon} className="size-3.5" />
       <span className="truncate">{pageTitle(page)}</span>
       <button
         className={`grid size-5 place-items-center rounded hover:bg-hover ${active ? "" : "invisible group-hover:visible"}`}

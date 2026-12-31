@@ -6,7 +6,8 @@ import { About, FS, Git, Plugins, Term, Updates, type FileDiff } from "../api";
 import * as buffers from "../buffers";
 import { monaco } from "../monaco-setup";
 import { useGit } from "../git";
-import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, diffKey, isBlank, openDiff, openPage, termKey, useApp } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, diffKey, isBlank, openDiff, openPage, pageKey, termKey, useApp } from "../store";
+import { contribute } from "../plugins/registry";
 import * as terminals from "../terminals";
 import { change, content, gitStatus, openFileTab, remote, target, termTab } from "../test/fixtures";
 import { withClaudeCode } from "../test/plugins";
@@ -352,6 +353,26 @@ describe("About Matrix", () => {
     expect(screen.queryByText("Select a file to edit")).not.toBeInTheDocument();
     expect(screen.getByText("About Matrix")).toBeInTheDocument();
   });
+});
+
+it("shows a plugin's page in a tab with its title and icon", async () => {
+  const remove = contribute("pages", "p", { id: "graphs", title: "Graphs", icon: "server", render: () => <p>Up and down</p> });
+  const removePlain = contribute("pages", "p", { id: "plain", title: "Plain", render: () => <p>Nothing much</p> });
+  render(<EditorArea />);
+  act(() => openPage(pageKey("graphs")));
+  act(() => openPage(pageKey("plain")));
+  expect(screen.getByText("Nothing much")).toBeInTheDocument();
+  expect(screen.queryByText("Up and down")).not.toBeInTheDocument();
+  const tab = (name: string) => screen.getByText(name).closest("div")!;
+  expect(tab("Plain").querySelector("[data-icon=fileInfo]")).toBeInTheDocument();
+  expect(tab("Graphs").querySelector("[data-icon=server]")).toBeInTheDocument();
+  await userEvent.click(screen.getByText("Graphs"));
+  expect(screen.getByText("Up and down")).toBeInTheDocument();
+  await userEvent.click(within(tab("Graphs")).getByTitle("Close (⌘W)"));
+  expect(screen.queryByText("Up and down")).not.toBeInTheDocument();
+  act(removePlain);
+  expect(screen.queryByText("Plain")).not.toBeInTheDocument();
+  act(remove);
 });
 
 describe("diffs", () => {

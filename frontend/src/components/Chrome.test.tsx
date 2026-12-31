@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Term } from "../api";
+import { contribute } from "../plugins/registry";
 import { confirmDialog, promptText, promptWithOption, toast, useApp } from "../store";
 import { openFileTab, remote, target, termTab } from "../test/fixtures";
 import * as terminals from "../terminals";
@@ -147,6 +148,21 @@ describe("StatusBar", () => {
     act(off);
     expect(screen.queryByRole("button", { name: "Claude Code" })).not.toBeInTheDocument();
   });
+});
+
+it("shows what a plugin's item renders in place of its label", async () => {
+  const run = vi.fn<() => void>();
+  const off = contribute("statusItems", "p", { id: "jobs", label: "Jobs", icon: "server", render: () => <b>3 jobs</b>, run });
+  const offPlain = contribute("statusItems", "p", { id: "plain", label: "Plain", icon: "server", run });
+  const offBare = contribute("statusItems", "p", { id: "bare", label: "Bare", run });
+  render(<StatusBar />);
+  await userEvent.click(screen.getByRole("button", { name: "3 jobs" }));
+  expect(run).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Jobs")).not.toBeInTheDocument();
+  // Only a label with an icon to stand for it makes way in a narrow window.
+  expect(screen.getByText("Plain")).toHaveClass("max-[1000px]:sr-only");
+  expect(screen.getByText("Bare")).not.toHaveClass("max-[1000px]:sr-only");
+  act(() => [off, offPlain, offBare].forEach((f) => f()));
 });
 
 it("a toast goes away when clicked", async () => {

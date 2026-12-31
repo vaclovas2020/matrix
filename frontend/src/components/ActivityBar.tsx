@@ -1,11 +1,11 @@
 import { Application } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
 import { shownView, useContributions } from "../plugins/registry";
-import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, openPage, pageTitle, selectSidebarView, toggleSidebar, useApp, type Page } from "../store";
+import { ABOUT_KEY, CHANGELOG_KEY, MCP_KEY, PLUGINS_KEY, openPage, pageKey, pageTitle, selectSidebarView, toggleSidebar, useApp, type Page } from "../store";
 import { checkForUpdates } from "../updates";
 import { Icon, type IconSpec } from "./ui";
 
-/** The app's pages that have a button of their own. */
+/** The app's pages that have a button of their own; those of plugins come before them. */
 const pageButtons: { page: Page; icon: IconSpec }[] = [
   { page: MCP_KEY, icon: "wrench" },
   { page: PLUGINS_KEY, icon: "puzzle" },
@@ -32,11 +32,14 @@ const appItems = (updateReady: boolean): ({ label: string; run: () => unknown } 
 ];
 
 /**
- * Icon menu at the left edge: picks what the sidebar shows, hides it, opens the MCP
- * Tools and Plugins pages and the Matrix menu.
+ * Icon menu at the left edge: picks what the sidebar shows, hides it, opens the pages of
+ * plugins that ask for a button, the MCP Tools and Plugins pages, and the Matrix menu.
  */
 export function ActivityBar() {
   const pluginViews = useContributions((s) => s.sidebarViews);
+  const pluginPages = useContributions((s) => s.pages)
+    .filter((p) => p.activityBar)
+    .map((p) => ({ page: pageKey(p.id), icon: p.icon ?? "fileInfo" }));
   const view = shownView(
     useApp((s) => s.sidebarView),
     pluginViews,
@@ -73,7 +76,7 @@ export function ActivityBar() {
       >
         <Icon name="sidebar" className="size-5" />
       </button>
-      {pageButtons.map(({ page, icon }) => (
+      {[...pluginPages, ...pageButtons].map(({ page, icon }) => (
         <button
           key={page}
           type="button"

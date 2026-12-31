@@ -1,5 +1,6 @@
 import { Window } from "@wailsio/runtime";
 import { beforeEach, expect, it, vi } from "vitest";
+import { contribute } from "./plugins/registry";
 import { useApp } from "./store";
 import { openFileTab, remote, target, termTab } from "./test/fixtures";
 import { syncWindowTitle, windowTitle } from "./title";
@@ -27,6 +28,9 @@ it("names the tab in front and where the workspace is", () => {
   );
   expect(title({ conn: local, root: "/Users/me/notes", pages: ["about"], active: "about" })).toBe("About Matrix — /Users/me/notes — Matrix");
   expect(title({ pages: ["changelog"], active: "changelog" })).toBe("Release Notes — Matrix");
+  const remove = contribute("pages", "p", { id: "graphs", title: "Graphs", render: () => null });
+  expect(title({ pages: ["page:graphs"], active: "page:graphs" })).toBe("Graphs — Matrix");
+  remove();
   expect(title({ conn: remote, target, root: "/srv/app", blanks: ["new:1"], active: "new:1" })).toBe("New Tab — me@box:/srv/app — Matrix");
   // The connection dropped: the host is still named.
   expect(title({ target, root: "/srv/app" })).toBe("box:/srv/app — Matrix");
