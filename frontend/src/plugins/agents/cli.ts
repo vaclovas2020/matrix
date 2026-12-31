@@ -1,6 +1,6 @@
-// What the plugins for coding agents that run in a terminal share (Claude Code, Codex): finding
-// the agent where the workspace is, offering to install it, and starting, continuing and
-// removing its sessions of the open folder.
+// What the plugins for coding agents that run in a terminal share (Claude Code, Codex,
+// Devin, Grok): finding the agent where the workspace is, offering to install it, and starting,
+// continuing and removing its sessions of the open folder.
 import { basename, errMsg } from "../../api";
 import type { TermPlace, TermTab } from "../../store";
 import type { MatrixPluginAPI, OpenTerminal } from "../api";
@@ -91,6 +91,26 @@ export async function deleteInBatches(ids: string[], size: number, remove: (ids:
     else if (!progress) break;
   }
   return { removed: ids.length - pending.length, error: pending.length ? error : null };
+}
+
+/** Runs the program ($1) with `args` for each id ($2…), and prints a line for each: ok, or what it said. */
+const removeScript = (args: string) => `agent=$1
+shift
+for id; do
+  if out=$("$agent" ${args} "$id" 2>&1 </dev/null); then echo ok; else printf '%s\\n' "$out" | tr '\\n' ' '; echo; fi
+done`;
+
+/**
+ * Removes sessions one after another, with the agent at `path` and its command for that.
+ * Resolves to what the agent said for each it couldn't remove, and null for the others.
+ */
+export async function removeEach(api: MatrixPluginAPI, path: string, args: string, ids: string[]): Promise<(string | null)[]> {
+  const { stdout, stderr } = await api.exec("sh", ["-c", removeScript(args), "sh", path, ...ids], { cwd: "", timeout: 300000 });
+  const lines = stdout.split("\n");
+  return ids.map((_, i) => {
+    const line = lines[i]?.trim();
+    return line === "ok" ? null : line || stderr;
+  });
 }
 
 /** Quotes a word for the shell. */

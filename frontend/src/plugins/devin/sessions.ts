@@ -1,6 +1,6 @@
 // Devin CLI in terminals: new sessions, and continuing or removing the sessions of the open
 // folder. Devin itself lists and removes them; those of Devin Cloud are left out.
-import { createAgent, deleteInBatches, sessionTitle, type AgentSession, type Refusal } from "../agents/cli";
+import { createAgent, deleteInBatches, removeEach, sessionTitle, type AgentSession, type Refusal } from "../agents/cli";
 import { CLIENT, INIT, callServer, clip, lastLine, type RpcServer } from "../agents/rpc";
 import type { MatrixPluginAPI } from "../api";
 
@@ -34,13 +34,6 @@ const DAEMON: RpcServer = {
   handshake: [{ id: INIT, method: "initialize", params: { protocolVersion: 1, clientInfo: CLIENT, clientCapabilities: {} } }],
   envelope: { jsonrpc: "2.0" },
 };
-
-/** Removes the sessions ($2…) with the program ($1), and prints a line for each: ok, or why not. */
-const REMOVE_SCRIPT = `devin=$1
-shift
-for id; do
-  if out=$("$devin" rm --force "$id" 2>&1 </dev/null); then echo ok; else printf '%s\\n' "$out" | tr '\\n' ' '; echo; fi
-done`;
 
 /** What a failed command says, as an error to show. */
 function reason(output: string, code?: number): string {
@@ -90,16 +83,15 @@ async function tryDelete(api: MatrixPluginAPI, path: string, connId: string, roo
     for (const id of ids) if (!there.has(id)) results.set(id, { error: `It isn't among the ${MAX_SESSIONS} last used sessions any more. Refresh the list.` });
   if (!present.length) return ids.map((id) => results.get(id) ?? null);
 
-  const { stdout, stderr } = await api.exec("sh", ["-c", REMOVE_SCRIPT, "sh", path, ...present], { cwd: "", timeout: 300000 });
-  const lines = stdout.split("\n");
+  const said = await removeEach(api, path, "rm --force", present);
   const held: string[] = [];
   let daemon: string | null | undefined;
   for (const [i, id] of present.entries()) {
-    const line = lines[i]?.trim();
-    if (line === "ok") continue;
-    const pid = /already open in another process \(PID (\d+)\)/i.exec(line ?? "")?.[1];
+    const why = said[i];
+    if (why === null) continue;
+    const pid = /already open in another process \(PID (\d+)\)/i.exec(why)?.[1];
     if (!pid) {
-      results.set(id, { error: reason(line || stderr) });
+      results.set(id, { error: reason(why) });
       continue;
     }
     daemon ??= await daemonPid(api, path);

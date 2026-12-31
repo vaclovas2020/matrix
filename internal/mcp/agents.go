@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -27,6 +28,9 @@ type agent struct {
 	// settings is what the path of its own user settings ends in, for an agent that reads
 	// those of other agents too and says where it has a server from.
 	settings string
+	// inspect is whether "inspect --json" says which servers it has, for an agent without an
+	// "mcp get".
+	inspect bool
 }
 
 var agents = []agent{{
@@ -45,6 +49,11 @@ var agents = []agent{{
 	scope: []string{"--scope", "user"},
 	// It also has the servers in Claude Code's ~/.claude.json.
 	settings: "/devin/mcp_config.json",
+}, {
+	id: "grok", name: "Grok", command: "grok",
+	paths:   []string{`"$HOME/.local/bin/grok"`, `"$HOME/.grok/bin/grok"`, "/opt/homebrew/bin/grok", "/usr/local/bin/grok"},
+	scope:   []string{"--scope", "user"},
+	inspect: true,
 }}
 
 func agentByID(id string) (agent, error) {
@@ -65,12 +74,12 @@ func (a agent) find() string {
 // notFound is the status of a script whose agent isn't there. Shells use 127 for this too.
 const notFound = 127
 
-// mcp is shell code that runs one of the agent's "mcp" commands.
-func (a agent) mcp(args ...string) string {
+// run is shell code that runs one of the agent's commands.
+func (a agent) run(args ...string) string {
 	var b strings.Builder
 	b.WriteString(a.find())
 	fmt.Fprintf(&b, "[ -n \"$agent\" ] || exit %d\n", notFound)
-	b.WriteString(`exec "$agent" mcp`)
+	b.WriteString(`exec "$agent"`)
 	for _, arg := range args {
 		b.WriteString(" ")
 		b.WriteString(sshconn.ShellQuote(arg))
@@ -114,6 +123,39 @@ func (a agent) status(out string) AgentStatus {
 	return AgentStatus{State: AgentAdded}
 }
 
+// inspected reads what "inspect --json" says about the server the agent has under
+// matrix-cli's name.
+func (a agent) inspected(out string) (AgentStatus, error) {
+	var report struct {
+		Servers []struct {
+			Name   string `json:"name"`
+			Target string `json:"target"`
+			// Disabled is set for a server in the settings of another agent when it doesn't
+			// read those.
+			Disabled bool `json:"disabled"`
+			Source   struct {
+				Type string `json:"type"`
+				Path string `json:"path"`
+			} `json:"source"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		return AgentStatus{}, fmt.Errorf("cannot read the settings of %s: %w", a.name, err)
+	}
+	for _, srv := range report.Servers {
+		switch {
+		case srv.Name != serverName || srv.Disabled:
+			continue
+		case !strings.Contains(srv.Target, binary):
+			return AgentStatus{State: AgentOther}, nil
+		case srv.Source.Type != "configToml":
+			return AgentStatus{State: AgentShared, Source: srv.Source.Path}, nil
+		}
+		return AgentStatus{State: AgentAdded}, nil
+	}
+	return AgentStatus{State: AgentAbsent}, nil
+}
+
 // AgentStatus says whether an agent on the machine of connID is set up to use matrix-cli. It
 // asks the agent itself, which can take seconds.
 func (s *Service) AgentStatus(ctx context.Context, connID, agentID string) (AgentStatus, error) {
@@ -121,14 +163,20 @@ func (s *Service) AgentStatus(ctx context.Context, connID, agentID string) (Agen
 	if err != nil {
 		return AgentStatus{}, err
 	}
-	res, err := s.run(ctx, connID, a.mcp("get", serverName), agentTimeout)
+	command := a.run("mcp", "get", serverName)
+	if a.inspect {
+		command = a.run("inspect", "--json")
+	}
+	res, err := s.run(ctx, connID, command, agentTimeout)
 	if err != nil {
 		return AgentStatus{}, err
 	}
-	switch res.Code {
-	case 0:
+	switch {
+	case res.Code == 0 && a.inspect:
+		return a.inspected(res.Stdout)
+	case res.Code == 0:
 		return a.status(res.Stdout + res.Stderr), nil
-	case 1:
+	case res.Code == 1 && !a.inspect:
 		return AgentStatus{State: AgentAbsent}, nil
 	}
 	return AgentStatus{}, a.failure(res.Code, res.Stdout, res.Stderr)
@@ -152,7 +200,7 @@ func (s *Service) SetAgent(ctx context.Context, connID, agentID string, on bool)
 	case on == (st.State == AgentAdded || st.State == AgentShared):
 		return nil
 	}
-	args := append([]string{"remove"}, a.scope...)
+	args := append([]string{"mcp", "remove"}, a.scope...)
 	args = append(args, serverName)
 	if on {
 		m, err := s.machine(ctx, connID)
@@ -163,10 +211,10 @@ func (s *Service) SetAgent(ctx context.Context, connID, agentID string, on bool)
 			return fmt.Errorf("%s isn't installed", binary)
 		}
 		// By its full path, as ~/.local/bin may not be on the agent's PATH.
-		args = append([]string{"add"}, a.scope...)
+		args = append([]string{"mcp", "add"}, a.scope...)
 		args = append(args, serverName, "--", m.path(), "mcp")
 	}
-	res, err := s.run(ctx, connID, a.mcp(args...), agentTimeout)
+	res, err := s.run(ctx, connID, a.run(args...), agentTimeout)
 	if err != nil {
 		return err
 	}

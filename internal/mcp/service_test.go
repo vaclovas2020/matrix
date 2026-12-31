@@ -13,13 +13,19 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// fakeAgent stands in for claude, codex and devin: it keeps the command it was given to run
-// as "matrix" in a file, and the arguments of its commands in another.
+// fakeAgent stands in for claude, codex, devin and grok: it keeps the command it was given to
+// run as "matrix" in a file, and the arguments of its commands in another. Like grok, it can
+// also say which servers it has as JSON.
 const fakeAgent = `#!/bin/sh
 name=$(basename "$0")
 echo "$*" >> "$HOME/$name.log"
 [ -e "$HOME/$name.fails" ] && { cat "$HOME/$name.fails" >&2; exit 2; }
 case "$2" in
+--json)
+  [ -e "$HOME/$name.json" ] && { cat "$HOME/$name.json"; exit; }
+  [ -e "$HOME/$name.server" ] || { echo '{"mcpServers":[]}'; exit; }
+  read -r _ target _ < "$HOME/$name.server"
+  echo '{"mcpServers":[{"name":"matrix","target":"'"$target"'","source":{"type":"configToml","path":"/.grok/config.toml"}}]}' ;;
 get) cat "$HOME/$name.server" 2>/dev/null || { echo "No MCP server named matrix" >&2; exit 1; } ;;
 add) while [ "$1" != -- ]; do shift; done; shift; echo "Command: $*" > "$HOME/$name.server" ;;
 remove) rm "$HOME/$name.server" ;;
@@ -113,7 +119,7 @@ func TestInstall(t *testing.T) {
 		if !st.Supported || st.Installed || st.Update || st.Available != "1.2.0" || st.Path != cli || st.Platform == "" || len(st.Tools) != 0 {
 			t.Fatalf("before: %+v", st)
 		}
-		if len(st.Agents) != 3 || st.Agents[0] != (Agent{ID: "claude-code", Name: "Claude Code", Found: true}) {
+		if len(st.Agents) != 4 || st.Agents[0] != (Agent{ID: "claude-code", Name: "Claude Code", Found: true}) {
 			t.Fatalf("agents: %+v", st.Agents)
 		}
 
@@ -235,12 +241,15 @@ func TestSetAgent(t *testing.T) {
 		"claude-code": "mcp add --scope user matrix -- %s mcp",
 		"codex":       "mcp add matrix -- %s mcp",
 		"devin":       "mcp add --scope user matrix -- %s mcp",
+		"grok":        "mcp add --scope user matrix -- %s mcp",
 	}
 	removed := map[string]string{
 		"claude-code": "mcp remove --scope user matrix",
 		"codex":       "mcp remove matrix",
 		"devin":       "mcp remove --scope user matrix",
+		"grok":        "mcp remove --scope user matrix",
 	}
+	looked := map[string]string{"grok": "inspect --json"}
 	onBoth(t, func(t *testing.T, s *Service, connID, home string) {
 		ctx := context.Background()
 		if err := s.SetAgent(ctx, connID, "codex", true); err == nil || err.Error() != "matrix-cli isn't installed" {
@@ -275,7 +284,11 @@ func TestSetAgent(t *testing.T) {
 			if err := s.SetAgent(ctx, connID, a.id, true); err != nil {
 				t.Fatal(err)
 			}
-			ran("mcp get matrix")
+			if look := looked[a.id]; look != "" {
+				ran(look)
+			} else {
+				ran("mcp get matrix")
+			}
 			if err := s.SetAgent(ctx, connID, a.id, false); err != nil {
 				t.Fatal(err)
 			}
@@ -359,6 +372,43 @@ func TestAgentWithTheSettingsOfAnother(t *testing.T) {
 	}
 	if _, err := os.Stat(server); err == nil {
 		t.Fatal("its own is still there")
+	}
+}
+
+// Grok says which servers it has, and from where, all at once. The JSON is as Grok 2.0.31
+// prints it, with fewer fields.
+func TestAgentThatIsInspected(t *testing.T) {
+	s, _, home := setup(t)
+	ctx := context.Background()
+	server := func(name, target, more string) string {
+		return `{"mcpServers":[{"name":"chat","transport":"stdio","target":"chat-server","source":{"type":"configToml","path":"/h/.grok/config.toml"}},` +
+			`{"name":"` + name + `","transport":"stdio","target":"` + target + `",` + more + `}]}`
+	}
+	const own = `"source":{"type":"configToml","path":"/h/.grok/config.toml"}`
+	const claudes = `"source":{"type":"claudeJson","path":"/h/.claude.json"},"vendor":"claude"`
+	for _, tt := range []struct {
+		name, out string
+		want      AgentStatus
+	}{
+		{"its own", server("matrix", "/h/.local/bin/matrix-cli", own), AgentStatus{State: AgentAdded}},
+		{"under another name", server("files", "/h/.local/bin/matrix-cli", own), AgentStatus{State: AgentAbsent}},
+		{"another program", server("matrix", "chat-server", own), AgentStatus{State: AgentOther}},
+		{"Claude Code's", server("matrix", "/h/.local/bin/matrix-cli", claudes), AgentStatus{State: AgentShared, Source: "/h/.claude.json"}},
+		{"Claude Code's, not read", server("matrix", "/h/.local/bin/matrix-cli", claudes+`,"disabled":true`), AgentStatus{State: AgentAbsent}},
+	} {
+		write(t, filepath.Join(home, "grok.json"), tt.out, 0o644)
+		if got, err := s.AgentStatus(ctx, "local", "grok"); err != nil || got != tt.want {
+			t.Errorf("%s: got %+v, %v", tt.name, got, err)
+		}
+	}
+	write(t, filepath.Join(home, "grok.json"), "Welcome!", 0o644)
+	if _, err := s.AgentStatus(ctx, "local", "grok"); err == nil || !strings.Contains(err.Error(), "cannot read the settings of Grok") {
+		t.Errorf("got %v", err)
+	}
+	// Failing isn't the same as not having it.
+	write(t, filepath.Join(home, "bin/grok"), "#!/bin/sh\necho no config >&2\nexit 1\n", 0o755)
+	if _, err := s.AgentStatus(ctx, "local", "grok"); err == nil || err.Error() != "no config" {
+		t.Errorf("got %v", err)
 	}
 }
 
