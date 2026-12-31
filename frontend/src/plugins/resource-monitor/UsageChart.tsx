@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { INTERVAL_MS, RANGE_MS, type Sample } from "./monitor";
+import type { ResourceSample as Sample } from "../../api";
+import { INTERVAL_MS, RANGE_MS } from "./monitor";
 import { formatPercent } from "./sample";
 
 /** Readings further apart than this have a gap between them, as after the window was hidden. */

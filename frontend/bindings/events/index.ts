@@ -119,6 +119,11 @@ export const PluginsChanged = "plugins:changed";
 export const PluginsUpdated = "plugins:updated";
 
 /**
+ * Name of the custom event "resources:usage".
+ */
+export const ResourcesUsage = "resources:usage";
+
+/**
  * Name of the custom event "ssh:disconnected".
  */
 export const SshDisconnected = "ssh:disconnected";
