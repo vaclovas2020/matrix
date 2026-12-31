@@ -64,7 +64,7 @@ export function AboutView() {
           </button>
           {link("License", `${REPO_URL}/blob/main/LICENSE`)}
         </div>
-        <p className="text-[11px] text-fg-muted">© 2026 Vaclovas Lapinskis · MIT License</p>
+        <p className="text-[11px] text-fg-muted">© 2026–2027 Vaclovas Lapinskis · MIT License</p>
       </div>
     </div>
   );
